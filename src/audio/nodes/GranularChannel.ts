@@ -37,7 +37,7 @@ const SYNC_RATE_DIVISORS: Record<string, number> = {
   '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32, '1/64': 64
 };
 
-export interface ActiveParticleVoice {
+interface ActiveParticleVoice {
   osc?: OscillatorNode;
   bufferSource?: AudioBufferSourceNode;
   vcaGain: GainNode;

@@ -109,6 +109,27 @@ export const SOUNDSCAPE_THEMES = [
   { name: '城市生活', nameEn: 'URBAN & LIVING', shortName: '城市', range: '111-120', desc: '咖啡馆、绿皮列车、地铁、摇橹轻舟、风扇与白噪音' },
 ] as const;
 
+// Module-level pure formatters: stable identities so the ~35 memoized Knob
+// instances do not re-render on every deck tick caused by inline lambdas.
+const fmtPercent = (v: number) => `${Math.round(v * 100)}%`;
+const fmtDec1 = (v: number) => v.toFixed(1);
+const fmtSeconds2 = (v: number) => `${v.toFixed(2)}s`;
+const fmtSeconds1 = (v: number) => `${v.toFixed(1)}s`;
+const fmtDbSigned = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`;
+const fmtDbSignedParens = (v: number) => (v >= 0 ? `+${v.toFixed(1)} dB` : `${v.toFixed(1)} dB`);
+const fmtHzInt = (v: number) => `${Math.round(v)} Hz`;
+const fmtHzAuto = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k Hz` : `${Math.round(v)} Hz`);
+const fmtkHz = (v: number) => `${(v / 1000).toFixed(1)}k Hz`;
+const fmtHz2 = (v: number) => `${v.toFixed(2)}Hz`;
+const fmtBusMix = (v: number) => {
+  if (Math.abs(v - 0.5) < 0.02) return 'BAL';
+  return v < 0.5 ? `A${Math.round((0.5 - v) * 200)}%` : `B${Math.round((v - 0.5) * 200)}%`;
+};
+const fmtPan = (v: number) => {
+  if (Math.abs(v) < 0.01) return 'C';
+  return v < 0 ? `L${Math.round(Math.abs(v) * 100)}` : `R${Math.round(v * 100)}`;
+};
+
 const DEFAULT_CHANNEL_STRIP: ChannelStripParams = {
   oscA: {
     ...DEFAULT_OSC_A_PARAMS,
@@ -276,11 +297,9 @@ export interface HardwareDeckProps {
   breathStage?: BreathStage;
   stageProgress?: number;
   isPlaying?: boolean;
-  clockSnapshot?: any;
-  modulationValue?: number;
   onChannelStripChange?: (params: DeepPartial<ChannelStripParams>) => void;
   onEffectsChange?: (params: DeepPartial<EffectsChainParams>) => void;
-  onModulationRouteAssign?: (knobId: string, route: ModulationRoute) => void;
+  onModulationRouteAssign?: (knobId: string, route: ModulationRoute | null) => void;
   className?: string;
   getVisualGrains?: () => ParticleVisualGrain[];
   getAudioCurrentTime?: () => number;
@@ -297,8 +316,6 @@ export interface HardwareDeckProps {
   onDragModuleChange?: (module: any) => void;
   draggingItem?: any;
   activeSources?: string[];
-  onDuplicateSource?: (sourceId: string) => void;
-  onDeleteSource?: (sourceId: string) => void;
   onUnstageEffect?: (effectId: string, targetLane: 'laneA' | 'laneB', targetIndex?: number) => void;
 }
 
@@ -393,8 +410,6 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
   breathStage,
   stageProgress,
   isPlaying = false,
-  clockSnapshot,
-  modulationValue,
   onChannelStripChange,
   onEffectsChange,
   onModulationRouteAssign,
@@ -414,13 +429,14 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
   onDragModuleChange,
   draggingItem: controlledDraggingItem,
   activeSources: propsActiveSources,
-  onDuplicateSource: _onDuplicateSource,
-  onDeleteSource: _onDeleteSource,
   onUnstageEffect
 }) => {
   const activeSources = propsActiveSources ?? ['oscA', 'granular', 'oscB', 'drone', 'ambient'];
 
-  const channelStrip: ChannelStripParams = {
+  // Memoized merged params: the deck re-renders at modulation tick rate, and
+  // rebuilding these object identities each render would defeat React.memo on
+  // every card child (critical on low-tier Android WebViews).
+  const channelStrip: ChannelStripParams = React.useMemo(() => ({
     ...DEFAULT_CHANNEL_STRIP,
     ...rawChannelStrip,
     oscA: { ...DEFAULT_CHANNEL_STRIP.oscA, ...(rawChannelStrip?.oscA || {}) },
@@ -429,9 +445,9 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     granular: { ...DEFAULT_CHANNEL_STRIP.granular, ...(rawChannelStrip?.granular || {}) },
     ambient: { ...DEFAULT_AMBIENT_PARAMS, ...(rawChannelStrip?.ambient || {}) },
     instances: rawChannelStrip?.instances || {}
-  } as ChannelStripParams;
+  }) as ChannelStripParams, [rawChannelStrip]);
 
-  const effects: EffectsChainParams = {
+  const effects: EffectsChainParams = React.useMemo(() => ({
     ...DEFAULT_EFFECTS,
     ...rawEffects,
     filter: { ...DEFAULT_EFFECTS.filter, ...(rawEffects?.filter || {}) },
@@ -446,7 +462,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     busMix: rawEffects?.busMix ?? DEFAULT_EFFECTS.busMix ?? 0.5,
     busLevelA: rawEffects?.busLevelA ?? DEFAULT_EFFECTS.busLevelA ?? 1.0,
     busLevelB: rawEffects?.busLevelB ?? DEFAULT_EFFECTS.busLevelB ?? 1.0
-  } as EffectsChainParams;
+  }) as EffectsChainParams, [rawEffects]);
 
   const { isDark, toggleTheme } = useTheme();
 
@@ -491,10 +507,41 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     ...internalSourceRoutes
   }), [internalSourceRoutes, propsSourceRoutes]);
 
-  const handleSourceRouteToggle = (source: SoundSourceId, lane: LaneId) => {
+  const handleSourceRouteToggle = React.useCallback((source: SoundSourceId, lane: LaneId) => {
     setInternalSourceRoutes(prev => ({ ...prev, [source]: lane }));
     onSourceRouteChange?.(source, lane);
-  };
+  }, [onSourceRouteChange]);
+
+  // Stable handlers for the three BipolarFader call sites: fresh lambdas here
+  // would defeat the fader's React.memo at modulation tick rate.
+  const handleMasterGainChange = React.useCallback(
+    (val: number) => onEffectsChange?.({ masterGain: val }),
+    [onEffectsChange]
+  );
+  const handleBusLevelAChange = React.useCallback(
+    (val: number) => onEffectsChange?.({ busLevelA: val }),
+    [onEffectsChange]
+  );
+  const handleBusLevelBChange = React.useCallback(
+    (val: number) => onEffectsChange?.({ busLevelB: val }),
+    [onEffectsChange]
+  );
+  const openMasterModTarget = React.useCallback(
+    () => setActiveModTarget({ id: 'master-fader', label: 'Master Volume' }),
+    []
+  );
+  const openBusAModTarget = React.useCallback(
+    () => setActiveModTarget({ id: 'bus-master-a', label: 'BUS A Master Level' }),
+    []
+  );
+  const openBusBModTarget = React.useCallback(
+    () => setActiveModTarget({ id: 'bus-master-b', label: 'BUS B Master Level' }),
+    []
+  );
+  const openMasterStageStudio = React.useCallback(() => {
+    setStudioTarget({ id: 'master-fader', label: 'Master Volume' });
+    setIsStageStudioOpen(true);
+  }, []);
 
   // Add Module Modal Popover state
   const [addModuleLane, setAddModuleLane] = useState<'laneA' | 'laneB' | null>(null);
@@ -528,16 +575,15 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
   const lfo1Rate = effects.lfo1?.rate ?? 0.15;
   const lfo2Rate = effects.lfo2?.rate ?? 0.08;
 
-  // Real-time Serum-style modulation offset calculation for each knob
-  const computeLiveModOffset = (knobId: string): number => {
+  // Real-time Serum-style modulation offset calculation for each knob.
+  // useCallback keeps the identity stable across modulation ticks so memoized
+  // children (Knob, deck cards) do not re-render on every frame.
+  const computeLiveModOffset = React.useCallback((knobId: string): number => {
     const route = modulationRoutes[knobId];
     if (!route) return 0;
 
     switch (route.source) {
       case 'breathMacro': {
-        if (modulationValue !== undefined) {
-          return route.bipolar ? modulationValue : (modulationValue + 1) / 2;
-        }
         const bm = breathMacro ?? 0.5;
         return route.bipolar ? (bm * 2 - 1) : bm;
       }
@@ -555,8 +601,8 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
         return computeLfoLiveValue(rate, depth, shape, bypass, internalTime, polarity);
       }
       case 'stageProgress': {
-        const stage = breathStage ?? (clockSnapshot?.currentStage ?? 'inhale');
-        const p = stageProgress ?? (clockSnapshot?.stageProgress ?? 0.5);
+        const stage = breathStage ?? 'inhale';
+        const p = stageProgress ?? 0.5;
         if (route.curveData && stage) {
           const curveVal = evaluateFullBreathCurve(route.curveData, stage, p);
           return route.bipolar ? (curveVal * 2 - 1) : curveVal;
@@ -597,7 +643,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
       default:
         return 0;
     }
-  };
+  }, [modulationRoutes, breathMacro, isPlaying, effects.lfo1, effects.lfo2, lfo1Rate, lfo2Rate, breathStage, stageProgress, internalTime]);
 
   const handleModAssign = (route: ModulationRoute) => {
     if (!activeModTarget) return;
@@ -612,7 +658,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
       delete next[activeModTarget.id];
       return next;
     });
-    onModulationRouteAssign?.(activeModTarget.id, null as any);
+      onModulationRouteAssign?.(activeModTarget.id, null);
   };
 
   const handleStudioSave = (newCurve: FullBreathCurveData) => {
@@ -643,44 +689,62 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
 
   const previewContextRef = useRef<AudioContext | null>(null);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previewContextClosing = useRef(false);
   const stopWavetablePreview = () => {
     if (previewTimerRef.current !== null) clearTimeout(previewTimerRef.current);
     previewTimerRef.current = null;
+    // Keep the lazily-created preview context alive across previews: browsers cap
+    // the number of live AudioContexts (~6 in Chrome), and each one holds a
+    // native audio thread. Suspend instead of close; the next preview resumes it.
     const context = previewContextRef.current;
-    previewContextRef.current = null;
-    if (context) {
+    if (context && context.state === 'running') {
       try {
-        // Suspend first to halt rendering immediately, then close to release
-        // native resources. Two-step avoids the "AudioContext was not
-        // suspended" warning when unmounting mid-preview.
         void context.suspend().catch(() => {});
-        void context.close().catch((err) => {
-          console.warn('HardwareDeck.previewContext.close failed', err);
-        });
-      } catch (err) {
-        console.warn('HardwareDeck.previewContext cleanup failed', err);
+      } catch {
+        /* ignore */
       }
     }
   };
-  useEffect(() => stopWavetablePreview, []);
+  useEffect(() => () => {
+    if (previewTimerRef.current !== null) clearTimeout(previewTimerRef.current);
+    const context = previewContextRef.current;
+    previewContextRef.current = null;
+    if (context && !previewContextClosing.current) {
+      previewContextClosing.current = true;
+      try {
+        void context.close().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
 
   const playWavetableAudioPreview = (sliceIndex: number) => {
     const slice = WAVETABLE_DEFINITIONS[sliceIndex];
     if (!slice) return;
     stopWavetablePreview();
     try {
-      const AudioContextClass: typeof AudioContext | undefined =
-        window.AudioContext ||
-        (typeof (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext === 'function'
-          ? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-          : undefined);
-      if (!AudioContextClass) {
-        console.warn('HardwareDeck.playWavetableAudioPreview: AudioContext unavailable');
-        return;
-      }
+      const ensurePreviewContext = (): AudioContext | null => {
+        if (previewContextRef.current) return previewContextRef.current;
+        const AudioContextClass: typeof AudioContext | undefined =
+          window.AudioContext ||
+          (typeof (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext === 'function'
+            ? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+            : undefined);
+        if (!AudioContextClass) {
+          console.warn('HardwareDeck.playWavetableAudioPreview: AudioContext unavailable');
+          return null;
+        }
+        const ctx = new AudioContextClass();
+        previewContextRef.current = ctx;
+        return ctx;
+      };
 
-      const ctx = new AudioContextClass();
-      previewContextRef.current = ctx;
+      const ctx = ensurePreviewContext();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => { /* ignore */ });
+      }
 
       const wave = ctx.createPeriodicWave(slice.real, slice.imag, { disableNormalization: false });
       const osc = ctx.createOscillator();
@@ -709,7 +773,10 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     }
   };
 
-  const wavetableDrawerItems: DrawerItem[] = MULTI_FRAME_WAVETABLES.map(w => ({
+  // Memoized: regenerating SVG preview paths for every wavetable on every
+  // render is expensive on low-tier Android; the drawer only opens on demand
+  // and preview playback reads latest state via ref-less closure anyway.
+  const wavetableDrawerItems: DrawerItem[] = React.useMemo(() => MULTI_FRAME_WAVETABLES.map(w => ({
     id: String(w.id),
     label: `${w.id.toString().padStart(2, '0')}: ${w.name}`,
     description: w.category,
@@ -718,7 +785,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     onPreviewAudio: () => {
       playWavetableAudioPreview(w.sliceIndices[0]);
     }
-  }));
+  })), []);
 
   const cardContainerClass = isDark
     ? 'border-neutral-800 bg-neutral-900/50'
@@ -1328,7 +1395,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               max={24.0}
               step={0.5}
               unit="dB"
-              formatValue={v => (v >= 0 ? `+${v.toFixed(1)} dB` : `${v.toFixed(1)} dB`)}
+              formatValue={fmtDbSignedParens}
               breathStage={breathStage}
               assignedModulation={modulationRoutes[knobId]}
               liveModOffset={computeLiveModOffset(knobId)}
@@ -1423,7 +1490,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               max={1}
               step={0.01}
               unit="%"
-              formatValue={v => `${Math.round(v * 100)}%`}
+              formatValue={fmtPercent}
               breathStage={breathStage}
               assignedModulation={modulationRoutes[amountKnobId]}
               liveModOffset={computeLiveModOffset(amountKnobId)}
@@ -1441,7 +1508,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               max={1}
               step={0.01}
               unit="%"
-              formatValue={v => `${Math.round(v * 100)}%`}
+              formatValue={fmtPercent}
               breathStage={breathStage}
               assignedModulation={modulationRoutes[toneKnobId]}
               liveModOffset={computeLiveModOffset(toneKnobId)}
@@ -1558,7 +1625,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               max={20000}
               step={1}
               unit=" Hz"
-              formatValue={v => (v >= 1000 ? `${(v / 1000).toFixed(1)}k Hz` : `${Math.round(v)} Hz`)}
+              formatValue={fmtHzAuto}
               breathStage={breathStage}
               assignedModulation={modulationRoutes[cutoffKnobId]}
               liveModOffset={computeLiveModOffset(cutoffKnobId)}
@@ -1587,7 +1654,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               max={18}
               step={0.1}
               unit=" Q"
-              formatValue={v => v.toFixed(1)}
+              formatValue={fmtDec1}
               breathStage={breathStage}
               assignedModulation={modulationRoutes[resKnobId]}
               liveModOffset={computeLiveModOffset(resKnobId)}
@@ -1736,7 +1803,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={500}
                     step={1}
                     unit=" Hz"
-                    formatValue={v => `${Math.round(v)} Hz`}
+                    formatValue={fmtHzInt}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[lowFreqKnobId]}
                     liveModOffset={computeLiveModOffset(lowFreqKnobId)}
@@ -1751,7 +1818,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={18}
                     step={0.5}
                     unit=" dB"
-                    formatValue={v => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`}
+                    formatValue={fmtDbSigned}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[lowGainKnobId]}
                     liveModOffset={computeLiveModOffset(lowGainKnobId)}
@@ -1766,7 +1833,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={10}
                     step={0.1}
                     unit=""
-                    formatValue={v => v.toFixed(1)}
+                    formatValue={fmtDec1}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[lowQKnobId]}
                     liveModOffset={computeLiveModOffset(lowQKnobId)}
@@ -1794,7 +1861,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={2500}
                     step={5}
                     unit=" Hz"
-                    formatValue={v => `${Math.round(v)} Hz`}
+                    formatValue={fmtHzInt}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[midLowFreqKnobId]}
                     liveModOffset={computeLiveModOffset(midLowFreqKnobId)}
@@ -1809,7 +1876,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={18}
                     step={0.5}
                     unit=" dB"
-                    formatValue={v => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`}
+                    formatValue={fmtDbSigned}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[midLowGainKnobId]}
                     liveModOffset={computeLiveModOffset(midLowGainKnobId)}
@@ -1824,7 +1891,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={10}
                     step={0.1}
                     unit=""
-                    formatValue={v => v.toFixed(1)}
+                    formatValue={fmtDec1}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[midLowQKnobId]}
                     liveModOffset={computeLiveModOffset(midLowQKnobId)}
@@ -1852,7 +1919,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={8000}
                     step={10}
                     unit=" Hz"
-                    formatValue={v => (v >= 1000 ? `${(v / 1000).toFixed(1)}k Hz` : `${Math.round(v)} Hz`)}
+                    formatValue={fmtHzAuto}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[midHighFreqKnobId]}
                     liveModOffset={computeLiveModOffset(midHighFreqKnobId)}
@@ -1867,7 +1934,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={18}
                     step={0.5}
                     unit=" dB"
-                    formatValue={v => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`}
+                    formatValue={fmtDbSigned}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[midHighGainKnobId]}
                     liveModOffset={computeLiveModOffset(midHighGainKnobId)}
@@ -1882,7 +1949,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={10}
                     step={0.1}
                     unit=""
-                    formatValue={v => v.toFixed(1)}
+                    formatValue={fmtDec1}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[midHighQKnobId]}
                     liveModOffset={computeLiveModOffset(midHighQKnobId)}
@@ -1910,7 +1977,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={20000}
                     step={50}
                     unit=" Hz"
-                    formatValue={v => `${(v / 1000).toFixed(1)}k Hz`}
+                    formatValue={fmtkHz}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[highFreqKnobId]}
                     liveModOffset={computeLiveModOffset(highFreqKnobId)}
@@ -1925,7 +1992,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={18}
                     step={0.5}
                     unit=" dB"
-                    formatValue={v => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`}
+                    formatValue={fmtDbSigned}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[highGainKnobId]}
                     liveModOffset={computeLiveModOffset(highGainKnobId)}
@@ -1940,7 +2007,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={10}
                     step={0.1}
                     unit=""
-                    formatValue={v => v.toFixed(1)}
+                    formatValue={fmtDec1}
                     breathStage={breathStage}
                     assignedModulation={modulationRoutes[highQKnobId]}
                     liveModOffset={computeLiveModOffset(highQKnobId)}
@@ -2022,7 +2089,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 max={3.0}
                 step={0.01}
                 unit="s"
-                formatValue={v => `${v.toFixed(2)}s`}
+                formatValue={fmtSeconds2}
                 breathStage={breathStage}
                 assignedModulation={modulationRoutes[timeKnobId]}
                 liveModOffset={computeLiveModOffset(timeKnobId)}
@@ -2040,7 +2107,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 max={0.95}
                 step={0.01}
                 unit="%"
-                formatValue={v => `${Math.round(v * 100)}%`}
+                formatValue={fmtPercent}
                 breathStage={breathStage}
                 assignedModulation={modulationRoutes[feedbackKnobId]}
                 liveModOffset={computeLiveModOffset(feedbackKnobId)}
@@ -2058,7 +2125,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 max={1}
                 step={0.01}
                 unit="%"
-                formatValue={v => `${Math.round(v * 100)}%`}
+                formatValue={fmtPercent}
                 breathStage={breathStage}
                 assignedModulation={modulationRoutes[mixKnobId]}
                 liveModOffset={computeLiveModOffset(mixKnobId)}
@@ -2140,7 +2207,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 max={12.0}
                 step={0.1}
                 unit="s"
-                formatValue={v => `${v.toFixed(1)}s`}
+                formatValue={fmtSeconds1}
                 breathStage={breathStage}
                 assignedModulation={modulationRoutes[decayKnobId]}
                 liveModOffset={computeLiveModOffset(decayKnobId)}
@@ -2158,7 +2225,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 max={1}
                 step={0.01}
                 unit="%"
-                formatValue={v => `${Math.round(v * 100)}%`}
+                formatValue={fmtPercent}
                 breathStage={breathStage}
                 assignedModulation={modulationRoutes[dampingKnobId]}
                 liveModOffset={computeLiveModOffset(dampingKnobId)}
@@ -2176,7 +2243,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 max={1}
                 step={0.01}
                 unit="%"
-                formatValue={v => `${Math.round(v * 100)}%`}
+                formatValue={fmtPercent}
                 breathStage={breathStage}
                 assignedModulation={modulationRoutes[mixKnobId]}
                 liveModOffset={computeLiveModOffset(mixKnobId)}
@@ -2264,7 +2331,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 max={15.0}
                 step={0.01}
                 unit="s"
-                formatValue={v => `${v.toFixed(2)}s`}
+                formatValue={fmtSeconds2}
                 onChange={val => updateAdsr({ attack: val })}
               />
               <Knob
@@ -2276,7 +2343,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 max={15.0}
                 step={0.01}
                 unit="s"
-                formatValue={v => `${v.toFixed(2)}s`}
+                formatValue={fmtSeconds2}
                 onChange={val => updateAdsr({ decay: val })}
               />
               <Knob
@@ -2288,7 +2355,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 max={1.0}
                 step={0.01}
                 unit="%"
-                formatValue={v => `${Math.round(v * 100)}%`}
+                formatValue={fmtPercent}
                 onChange={val => updateAdsr({ sustain: val })}
               />
               <Knob
@@ -2300,7 +2367,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 max={15.0}
                 step={0.01}
                 unit="s"
-                formatValue={v => `${v.toFixed(2)}s`}
+                formatValue={fmtSeconds2}
                 onChange={val => updateAdsr({ release: val })}
               />
             </div>
@@ -2419,7 +2486,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={20.0}
                     step={0.01}
                     unit="Hz"
-                    formatValue={v => `${v.toFixed(2)}Hz`}
+                    formatValue={fmtHz2}
                     onChange={v => updateLfoModule({ lfo1: { rate: v } })}
                   />
                   <Knob
@@ -2431,7 +2498,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={1.0}
                     step={0.01}
                     unit="%"
-                    formatValue={v => `${Math.round(v * 100)}%`}
+                    formatValue={fmtPercent}
                     onChange={v => updateLfoModule({ lfo1: { depth: v } })}
                   />
                 </div>
@@ -2469,7 +2536,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={20.0}
                     step={0.01}
                     unit="Hz"
-                    formatValue={v => `${v.toFixed(2)}Hz`}
+                    formatValue={fmtHz2}
                     onChange={v => updateLfoModule({ lfo2: { rate: v } })}
                   />
                   <Knob
@@ -2481,7 +2548,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     max={1.0}
                     step={0.01}
                     unit="%"
-                    formatValue={v => `${Math.round(v * 100)}%`}
+                    formatValue={fmtPercent}
                     onChange={v => updateLfoModule({ lfo2: { depth: v } })}
                   />
                 </div>
@@ -2537,10 +2604,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               stageMultipliers={modulationRoutes['master-fader']?.stageMultipliers}
               label="MASTER STAGE ENVELOPE"
               isDark={isDark}
-              onClick={() => {
-                setStudioTarget({ id: 'master-fader', label: 'Master Volume' });
-                setIsStageStudioOpen(true);
-              }}
+              onClick={openMasterStageStudio}
             />
           </div>
         </div>
@@ -2561,10 +2625,8 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               height={115}
               assignedModulation={modulationRoutes['master-fader']}
               liveModOffset={computeLiveModOffset('master-fader')}
-              onChange={val => onEffectsChange?.({ masterGain: val })}
-              onLongPress={() =>
-                setActiveModTarget({ id: 'master-fader', label: 'Master Volume' })
-              }
+              onChange={handleMasterGainChange}
+              onLongPress={openMasterModTarget}
             />
 
             <div className="flex flex-col items-center justify-between gap-2 self-stretch py-1">
@@ -2578,10 +2640,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 step={0.01}
                 bipolar={true}
                 unit=""
-                formatValue={v => {
-                  if (Math.abs(v - 0.5) < 0.02) return 'BAL';
-                  return v < 0.5 ? `A${Math.round((0.5 - v) * 200)}%` : `B${Math.round((v - 0.5) * 200)}%`;
-                }}
+                formatValue={fmtBusMix}
                 breathStage={breathStage}
                 assignedModulation={modulationRoutes['bus-mix']}
                 liveModOffset={computeLiveModOffset('bus-mix')}
@@ -2608,10 +2667,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 step={0.01}
                 bipolar={true}
                 unit=""
-                formatValue={v => {
-                  if (Math.abs(v) < 0.01) return 'C';
-                  return v < 0 ? `L${Math.round(Math.abs(v) * 100)}` : `R${Math.round(v * 100)}`;
-                }}
+                formatValue={fmtPan}
                 breathStage={breathStage}
                 assignedModulation={modulationRoutes['master-pan']}
                 liveModOffset={computeLiveModOffset('master-pan')}
@@ -2895,13 +2951,11 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                   bipolar={false}
                   height={80}
                   unit="%"
-                  formatValue={v => `${Math.round(v * 100)}%`}
+                  formatValue={fmtPercent}
                   assignedModulation={modulationRoutes['bus-master-a']}
                   liveModOffset={computeLiveModOffset('bus-master-a')}
-                  onChange={val => onEffectsChange?.({ busLevelA: val })}
-                  onLongPress={() =>
-                    setActiveModTarget({ id: 'bus-master-a', label: 'BUS A Master Level' })
-                  }
+                  onChange={handleBusLevelAChange}
+                  onLongPress={openBusAModTarget}
                 />
               </div>
             </div>
@@ -3001,13 +3055,11 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                   bipolar={false}
                   height={80}
                   unit="%"
-                  formatValue={v => `${Math.round(v * 100)}%`}
+                  formatValue={fmtPercent}
                   assignedModulation={modulationRoutes['bus-master-b']}
                   liveModOffset={computeLiveModOffset('bus-master-b')}
-                  onChange={val => onEffectsChange?.({ busLevelB: val })}
-                  onLongPress={() =>
-                    setActiveModTarget({ id: 'bus-master-b', label: 'BUS B Master Level' })
-                  }
+                  onChange={handleBusLevelBChange}
+                  onLongPress={openBusBModTarget}
                 />
               </div>
             </div>
@@ -3032,7 +3084,8 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
           }}
           breathMacro={breathMacro}
           isPlaying={isPlaying}
-          clockSnapshot={clockSnapshot}
+          breathStage={breathStage}
+          stageProgress={stageProgress}
           lfo1Rate={lfo1Rate}
           lfo2Rate={lfo2Rate}
         />
@@ -3052,7 +3105,6 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
         targetLabel={studioTarget?.label ?? 'Master Volume'}
         currentStage={breathStage}
         stageProgress={stageProgress}
-        isPlaying={isPlaying}
         onSave={handleStudioSave}
         onChange={handleStudioSave}
       />

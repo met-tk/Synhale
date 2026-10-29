@@ -176,9 +176,12 @@ function repairShape(raw: unknown, defaults: object): Record<string, any> {
  */
 export function getUserPresets(): SoundPreset[] {
   const parsed = readStoredJson(STORAGE_KEY);
-  if (!Array.isArray(parsed) || parsed.length > MAX_USER_PRESETS) return [];
+  // Over-limit or malformed data truncates to the newest entries instead of
+  // being discarded, so the next save does not silently wipe user presets.
+  if (!Array.isArray(parsed)) return [];
+  const bounded = parsed.slice(0, MAX_USER_PRESETS);
   const ids = new Set<string>();
-  return parsed.map(sanitizePreset).filter((p): p is SoundPreset => {
+  return bounded.map(sanitizePreset).filter((p): p is SoundPreset => {
     if (!p || ids.has(p.id)) return false;
     ids.add(p.id);
     return true;
@@ -243,49 +246,37 @@ export function saveUserPreset(preset: UserPresetSaveInput): SoundPreset {
  * Delete a user preset by ID
  */
 export function deleteUserPreset(id: string): boolean {
-
-  try {
-    const existing = getUserPresets();
-    const updated = existing.filter(p => p.id !== id);
-    return writeStoredJson(STORAGE_KEY, updated);
-  } catch (err) {
-    console.warn('[UserPresets] Failed to delete from localStorage:', err);
-    return false;
-  }
+  const existing = getUserPresets();
+  const updated = existing.filter(p => p.id !== id);
+  return writeStoredJson(STORAGE_KEY, updated);
 }
 
 /**
  * Overwrite / update an existing user preset's acoustic parameters
  */
 export function updateUserPreset(id: string, partial: UserPresetUpdateInput): boolean {
+  const existing = getUserPresets();
+  const targetIdx = existing.findIndex(p => p.id === id);
+  if (targetIdx === -1) return false;
 
-  try {
-    const existing = getUserPresets();
-    const targetIdx = existing.findIndex(p => p.id === id);
-    if (targetIdx === -1) return false;
+  const updatedChannelStrip = partial.channelStrip ? sanitizeObjectDeep(partial.channelStrip) : existing[targetIdx].channelStrip;
+  const updatedEffects = partial.effects ? sanitizeObjectDeep(partial.effects) : existing[targetIdx].effects;
+  const updatedRoutes = partial.modulationRoutes ? sanitizeRoutes(partial.modulationRoutes) : existing[targetIdx].modulationRoutes;
 
-    const updatedChannelStrip = partial.channelStrip ? sanitizeObjectDeep(partial.channelStrip) : existing[targetIdx].channelStrip;
-    const updatedEffects = partial.effects ? sanitizeObjectDeep(partial.effects) : existing[targetIdx].effects;
-    const updatedRoutes = partial.modulationRoutes ? sanitizeRoutes(partial.modulationRoutes) : existing[targetIdx].modulationRoutes;
+  existing[targetIdx] = {
+    ...existing[targetIdx],
+    ...(partial.name !== undefined ? { name: sanitizeSafeString(partial.name, existing[targetIdx].name, 64) } : {}),
+    ...(partial.nameEn !== undefined ? { nameEn: sanitizeSafeString(partial.nameEn, existing[targetIdx].nameEn, 64) } : {}),
+    ...(partial.description !== undefined ? { description: sanitizeSafeString(partial.description, existing[targetIdx].description, 256) } : {}),
+    ...(partial.badge !== undefined ? { badge: sanitizeSafeString(partial.badge, existing[targetIdx].badge, 32) } : {}),
+    channelStrip: updatedChannelStrip,
+    effects: updatedEffects,
+    modulationRoutes: updatedRoutes,
+    id, // Preserve immutable ID
+    category: 'User'
+  };
 
-    existing[targetIdx] = {
-      ...existing[targetIdx],
-      ...(partial.name !== undefined ? { name: sanitizeSafeString(partial.name, existing[targetIdx].name, 64) } : {}),
-      ...(partial.nameEn !== undefined ? { nameEn: sanitizeSafeString(partial.nameEn, existing[targetIdx].nameEn, 64) } : {}),
-      ...(partial.description !== undefined ? { description: sanitizeSafeString(partial.description, existing[targetIdx].description, 256) } : {}),
-      ...(partial.badge !== undefined ? { badge: sanitizeSafeString(partial.badge, existing[targetIdx].badge, 32) } : {}),
-      channelStrip: updatedChannelStrip,
-      effects: updatedEffects,
-      modulationRoutes: updatedRoutes,
-      id, // Preserve immutable ID
-      category: 'User'
-    };
-
-    return writeStoredJson(STORAGE_KEY, existing);
-  } catch (err) {
-    console.warn('[UserPresets] Failed to update preset in localStorage:', err);
-    return false;
-  }
+  return writeStoredJson(STORAGE_KEY, existing);
 }
 
 /**

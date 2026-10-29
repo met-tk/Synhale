@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   WAVETABLE_DEFINITIONS,
-  generateWavetablePreviewSvgPath,
   computeWavetableTimeDomain
 } from '../../../src/audio/dsp/wavetableData';
 
@@ -31,20 +30,8 @@ describe('Wavetable Waveform Preview System', () => {
     expect(maxVal).toBeGreaterThan(0.8);
   });
 
-  it('generates valid SVG path data string for compact preview oscilloscopes', () => {
-    for (let i = 0; i < 4; i++) {
-      const path = generateWavetablePreviewSvgPath(i, 64, 28, 2);
-      expect(typeof path).toBe('string');
-      expect(path.startsWith('M ')).toBe(true);
-      expect(path.includes(' L ')).toBe(true);
-    }
-  });
-
-  it('gracefully handles out-of-bounds slice indices', () => {
-    const pathNegative = generateWavetablePreviewSvgPath(-1);
-    expect(pathNegative.startsWith('M ')).toBe(true);
-
-    const pathHuge = generateWavetablePreviewSvgPath(999);
-    expect(pathHuge.startsWith('M ')).toBe(true);
+  it('clamps out-of-bounds slice indices without crashing', () => {
+    expect(computeWavetableTimeDomain(-1, 0, 1.0, 32)).toHaveLength(32);
+    expect(computeWavetableTimeDomain(999, 0, 1.0, 32)).toHaveLength(32);
   });
 });

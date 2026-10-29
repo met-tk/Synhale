@@ -256,7 +256,10 @@ describe('App System Integration (F24 & M5)', () => {
     expect(screen.getByRole('dialog', { name: 'Save Sound Preset' })).toBeDefined();
 
     // 3. Visual preset trigger HUD tooltip
-    const warpBtn = screen.getByRole('button', { name: '时空曲率 (Warp)' });
+    // (getByTitle instead of getByRole: session preferences are now restored
+    // on mount, so the previously-active group may differ and its buttons are
+    // aria-hidden — still present in the DOM and hoverable.)
+    const warpBtn = screen.getByTitle('时空曲率 (Warp)');
     await React.act(async () => {
       fireEvent.mouseEnter(warpBtn);
     });

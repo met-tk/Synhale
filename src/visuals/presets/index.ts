@@ -29,10 +29,6 @@ export * from './keplerRosette';
 export * from './tesseract4D';
 export * from './hopfFibration';
 
-// Backward-compatibility aliases for legacy tests/imports
-export const renderSilkCymatics = renderLissajousKnot;
-export const renderCelestialGyro = renderMagneticFlux;
-
 export type PresetRenderFunction = (
   ctx: CanvasRenderingContext2D,
   params: VisualRenderParams,

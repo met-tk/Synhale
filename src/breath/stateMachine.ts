@@ -261,6 +261,7 @@ export class BreathStateMachine {
         break;
     }
 
+    // 每帧新建冻结快照是刻意的不可变契约:消费方(App.tsx clockSnapshotRef 等)会持有旧引用
     return Object.freeze({
       isPlaying: this.isPlaying,
       currentStage: this.currentStage,

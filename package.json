@@ -1,7 +1,7 @@
 {
   "name": "synhale",
   "private": true,
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "半模块化呼吸声疗数字合成器 · A semi-modular breath synthesizer",
   "author": "met-tk",
   "type": "module",
@@ -39,12 +39,13 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Synhale",
-      "include": "build/installer.nsh"
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false
     }
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",
-    "@capacitor/cli": "^8.5.3",
     "@capacitor/core": "^8.5.3",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
@@ -56,6 +57,7 @@
     }
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.6.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.2.0",
     "@types/node": "^22.13.5",
@@ -70,6 +72,6 @@
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.2",
     "vite": "^6.2.0",
-    "vitest": "4.1.11"
+    "vitest": "^4.1.12"
   }
 }

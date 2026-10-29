@@ -60,10 +60,8 @@ describe('Serum-Style Knob Modulation Ring & 4-Stage Automation', () => {
         onOpenStudio: handleOpenStudio,
         isPlaying: true,
         breathMacro: 0.75,
-        clockSnapshot: {
-          currentStage: 'inhale',
-          stageProgress: 0.4
-        }
+        breathStage: 'inhale',
+        stageProgress: 0.4
       })
     );
 
@@ -143,10 +141,8 @@ describe('Serum-Style Knob Modulation Ring & 4-Stage Automation', () => {
         onClose: handleClose,
         onOpenStudio: handleOpenStudio,
         isPlaying: true,
-        clockSnapshot: {
-          currentStage: 'holdIn',
-          stageProgress: 0.6
-        }
+        breathStage: 'holdIn',
+        stageProgress: 0.6
       })
     );
 

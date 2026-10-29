@@ -141,6 +141,15 @@ export class ConvolverReverb implements AudioEffectNode {
     }
   }
 
+  /**
+   * Releases all cached impulse responses. Called by AudioEngine.dispose() so
+   * multi-second stereo AudioBuffers keyed to a dead AudioContext's sample rate
+   * are not retained across engine recreations.
+   */
+  static clearIrCache(): void {
+    ConvolverReverb.irCache.clear();
+  }
+
   private scheduleImpulseResponseUpdate(): void {
     if (this.irDebounceTimer) {
       clearTimeout(this.irDebounceTimer);

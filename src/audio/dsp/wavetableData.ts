@@ -252,23 +252,6 @@ export function computeWavetableTimeDomain(
 }
 
 /**
- * Generates an SVG path data string for a compact preview oscilloscope
- * @param sliceIndex index of current slice (0..23)
- * @param width target width in pixels (default 64)
- * @param height target height in pixels (default 28)
- * @param padding padding around the plot (default 2)
- */
-export function generateWavetablePreviewSvgPath(
-  sliceIndex: number,
-  width = 64,
-  height = 28,
-  padding = 2
-): string {
-  const points = computeWavetableTimeDomain(sliceIndex, 0, 1.0, 48);
-  return formatPreviewSvgPath(points, width, height, padding);
-}
-
-/**
  * Curated 8 Multi-frame Sound Therapy Wavetable Banks with coherent physical evolutions.
  * Each Wavetable contains an ordered set of harmonic slice frames.
  */

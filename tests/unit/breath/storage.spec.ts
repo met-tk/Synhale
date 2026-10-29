@@ -5,11 +5,8 @@ import {
   validateAndRepairRhythm,
   saveBreathConfig,
   loadBreathConfig,
-  saveCustomRhythm,
-  loadCustomRhythm,
   getRhythmPreset,
   STORAGE_KEY_CONFIG,
-  STORAGE_KEY_CUSTOM_RHYTHM,
   getUserRhythms,
   saveUserRhythm,
   deleteUserRhythm
@@ -22,7 +19,6 @@ describe('Storage & Presets Unit Tests', () => {
 
   it('provides the 5 canonical factory rhythm presets with valid proportions', () => {
     expect(STORAGE_KEY_CONFIG).toBe('synhale_config');
-    expect(STORAGE_KEY_CUSTOM_RHYTHM).toBe('synhale_custom_rhythm');
     expect(Object.keys(FACTORY_RHYTHMS)).toHaveLength(5);
     expect(FACTORY_RHYTHMS.box.inhale).toBe(4.0);
     expect(FACTORY_RHYTHMS.box.holdIn).toBe(4.0);
@@ -119,15 +115,16 @@ describe('Storage & Presets Unit Tests', () => {
     expect(validated.holdOut).toBe(60.0);
   });
 
-  it('saves and loads custom rhythm cleanly', () => {
+  it('saves and loads the active configuration cleanly', () => {
     const custom = { inhale: 3.5, holdIn: 1.5, exhale: 5.0, holdOut: 0.5 };
-    saveCustomRhythm(custom);
+    saveBreathConfig('custom-rhythm', custom);
 
-    const loaded = loadCustomRhythm();
-    expect(loaded.inhale).toBe(3.5);
-    expect(loaded.holdIn).toBe(1.5);
-    expect(loaded.exhale).toBe(5.0);
-    expect(loaded.holdOut).toBe(0.5);
+    const loaded = loadBreathConfig();
+    expect(loaded.activePreset).toBe('custom-rhythm');
+    expect(loaded.customRhythm.inhale).toBe(3.5);
+    expect(loaded.customRhythm.holdIn).toBe(1.5);
+    expect(loaded.customRhythm.exhale).toBe(5.0);
+    expect(loaded.customRhythm.holdOut).toBe(0.5);
   });
 
   it('catches and handles LocalStorage quota exceeded errors without crashing', () => {
@@ -137,9 +134,6 @@ describe('Storage & Presets Unit Tests', () => {
 
     const success = saveBreathConfig('box', FACTORY_RHYTHMS.box);
     expect(success).toBe(false);
-
-    const customSuccess = saveCustomRhythm(FACTORY_RHYTHMS.box);
-    expect(customSuccess).toBe(false);
 
     setItemSpy.mockRestore();
   });

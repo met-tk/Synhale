@@ -67,7 +67,6 @@ describe('CenterBreathIndicator & IndicatorConfig', () => {
       render(
         React.createElement(CenterBreathIndicator, {
           stage: 'inhale',
-          stageProgress: 0.5,
           remainingSeconds: 4.2,
           breathMacro: 0.5,
           isPlaying: true,
@@ -89,7 +88,6 @@ describe('CenterBreathIndicator & IndicatorConfig', () => {
       const { container } = render(
         React.createElement(CenterBreathIndicator, {
           stage: 'inhale',
-          stageProgress: 0.5,
           remainingSeconds: 4.2,
           breathMacro: 0.5,
           isPlaying: true,
@@ -104,7 +102,6 @@ describe('CenterBreathIndicator & IndicatorConfig', () => {
       const { rerender } = render(
         React.createElement(CenterBreathIndicator, {
           stage: 'inhale',
-          stageProgress: 0.0,
           remainingSeconds: 4.0,
           breathMacro: 0.0, // Minimum expansion
           isPlaying: true,
@@ -121,7 +118,6 @@ describe('CenterBreathIndicator & IndicatorConfig', () => {
       rerender(
         React.createElement(CenterBreathIndicator, {
           stage: 'holdIn',
-          stageProgress: 1.0,
           remainingSeconds: 4.0,
           breathMacro: 1.0, // Maximum expansion
           isPlaying: true,
@@ -139,7 +135,6 @@ describe('CenterBreathIndicator & IndicatorConfig', () => {
       render(
         React.createElement(CenterBreathIndicator, {
           stage: 'exhale',
-          stageProgress: 0.3,
           remainingSeconds: 2.8,
           breathMacro: 0.7,
           isPlaying: true,
@@ -163,7 +158,6 @@ describe('CenterBreathIndicator & IndicatorConfig', () => {
       const { rerender } = render(
         React.createElement(CenterBreathIndicator, {
           stage: 'inhale',
-          stageProgress: 0.5,
           remainingSeconds: 3.8,
           breathMacro: 0.5,
           isPlaying: true,
@@ -178,7 +172,6 @@ describe('CenterBreathIndicator & IndicatorConfig', () => {
       rerender(
         React.createElement(CenterBreathIndicator, {
           stage: 'inhale',
-          stageProgress: 0.8,
           remainingSeconds: 0.3,
           breathMacro: 0.8,
           isPlaying: true,
@@ -196,7 +189,6 @@ describe('CenterBreathIndicator & IndicatorConfig', () => {
       const { rerender } = render(
         React.createElement(CenterBreathIndicator, {
           stage: 'holdIn',
-          stageProgress: 0.5,
           remainingSeconds: 4.0,
           breathMacro: 1.0,
           isPlaying: true,
@@ -228,7 +220,6 @@ describe('CenterBreathIndicator & IndicatorConfig', () => {
       rerender(
         React.createElement(CenterBreathIndicator, {
           stage: 'exhale',
-          stageProgress: 0.2,
           remainingSeconds: 3.2,
           breathMacro: 0.8,
           isPlaying: true,
@@ -243,7 +234,6 @@ describe('CenterBreathIndicator & IndicatorConfig', () => {
       rerender(
         React.createElement(CenterBreathIndicator, {
           stage: 'holdOut',
-          stageProgress: 0.5,
           remainingSeconds: 2.0,
           breathMacro: 0.0,
           isPlaying: true,

@@ -3,6 +3,9 @@ import type { ModulationRoute, BreathStage } from '../../../types';
 import { polarToCartesian, describeArc } from './arcUtils';
 import { readAccent, readAccentRgb } from '../../theme/deckPalette';
 
+// Pure long-press detection predicate. Exported to satisfy the unit-test
+// contract (tests/unit/ui/knob.spec.ts); the component itself inlines the
+// same thresholds.
 export function isLongPressKnob(dx: number, dy: number, holdDurationMs: number): boolean {
   const dist = Math.sqrt(dx * dx + dy * dy);
   if (dist > 5.0) return false;
@@ -31,7 +34,9 @@ export interface KnobProps {
   className?: string;
 }
 
-export const Knob: React.FC<KnobProps> = ({
+// Memoized: the deck re-renders at modulation tick rate on low-tier Android
+// devices; skipping unchanged knobs is the single biggest render-cost win there.
+export const Knob: React.FC<KnobProps> = React.memo(function Knob({
   id,
   label,
   ariaLabel,
@@ -51,7 +56,7 @@ export const Knob: React.FC<KnobProps> = ({
   onLongPress,
   formatValue,
   className = ''
-}) => {
+}) {
   const knobRef = useRef<HTMLDivElement>(null);
   const pointerStartRef = useRef<{ x: number; y: number; val: number; time: number } | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -460,4 +465,4 @@ export const Knob: React.FC<KnobProps> = ({
       </div>
     </div>
   );
-};
+});

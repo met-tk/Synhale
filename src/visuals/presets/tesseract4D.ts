@@ -143,35 +143,43 @@ export function renderTesseract4D(
   // =========================================================================
   // LAYER 1: 32 Hypercube Edges with Depth-Sorting and Inversion Rendering
   // The edges smoothly morph as inner and outer cubes invert through each other
+  // Edges are batched into 6 depth buckets to cut beginPath/stroke churn
   // =========================================================================
-  for (let e = 0; e < EDGES.length; e++) {
-    const edge = EDGES[e];
-    const i = edge[0];
-    const j = edge[1];
+  const DEPTH_BUCKETS = 6;
+  for (let bucket = 0; bucket < DEPTH_BUCKETS; bucket++) {
+    let pathStarted = false;
+    for (let e = 0; e < EDGES.length; e++) {
+      const edge = EDGES[e];
+      const i = edge[0];
+      const j = edge[1];
 
-    const x1 = PROJ_X[i];
-    const y1 = PROJ_Y[i];
-    const x2 = PROJ_X[j];
-    const y2 = PROJ_Y[j];
+      const avgDepth = (PROJ_DEPTH[i] + PROJ_DEPTH[j]) * 0.5;
+      // Normalize depth to [0.0..1.0] for atmospheric perspective
+      const depthNorm = Math.max(0, Math.min(1, avgDepth * 0.65 + 0.5));
+      const quantized = Math.min(
+        DEPTH_BUCKETS - 1,
+        Math.max(0, Math.floor(depthNorm * DEPTH_BUCKETS))
+      );
+      if (quantized !== bucket) continue;
 
-    const avgDepth = (PROJ_DEPTH[i] + PROJ_DEPTH[j]) * 0.5;
-    // Normalize depth to [0.0..1.0] for atmospheric perspective
-    const depthNorm = Math.max(0, Math.min(1, avgDepth * 0.65 + 0.5));
+      // Distinguish between pure 3D cube edges and transverse 4D hyper-edges (i ^ j === 8)
+      const isHyperEdge = (i ^ j) === 8;
+      const baseAlpha = isHyperEdge ? 0.32 : 0.22;
+      const edgeAlpha = (
+        (baseAlpha + 0.48 * depthNorm * motion.luminance) *
+        (0.85 + 0.15 * motion.tension)
+      ).toFixed(3);
 
-    // Distinguish between pure 3D cube edges and transverse 4D hyper-edges (i ^ j === 8)
-    const isHyperEdge = (i ^ j) === 8;
-    const baseAlpha = isHyperEdge ? 0.32 : 0.22;
-    const edgeAlpha = (
-      (baseAlpha + 0.48 * depthNorm * motion.luminance) *
-      (0.85 + 0.15 * motion.tension)
-    ).toFixed(3);
-
-    ctx.beginPath();
-    ctx.lineWidth = isHyperEdge ? 1.1 + 0.5 * depthNorm : 0.75 + 0.45 * depthNorm;
-    ctx.strokeStyle = `${mono}${edgeAlpha})`;
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+      if (!pathStarted) {
+        ctx.beginPath();
+        ctx.lineWidth = isHyperEdge ? 1.1 + 0.5 * depthNorm : 0.75 + 0.45 * depthNorm;
+        ctx.strokeStyle = `${mono}${edgeAlpha})`;
+        pathStarted = true;
+      }
+      ctx.moveTo(PROJ_X[i], PROJ_Y[i]);
+      ctx.lineTo(PROJ_X[j], PROJ_Y[j]);
+    }
+    if (pathStarted) ctx.stroke();
   }
 
   // =========================================================================

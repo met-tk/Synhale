@@ -355,7 +355,9 @@ export class AmbientChannel implements AudioSourceNode {
       // Defer the stop by 8ms so the 5ms bypassGain ramp fully reaches zero first.
       if (params.bypass && this.isStarted) {
         const srcToStop = this.bufferSource;
-        setTimeout(() => {
+        const timer = setTimeout(() => {
+          const idx = this.switchTimers.indexOf(timer);
+          if (idx !== -1) this.switchTimers.splice(idx, 1);
           if (this.isDisposed || !this.currentParams.bypass) return;
           try { srcToStop?.stop(); } catch { /* already stopped */ }
           if (this.bufferSource === srcToStop) {
@@ -364,6 +366,7 @@ export class AmbientChannel implements AudioSourceNode {
           }
           this.isStarted = false;
         }, 8);
+        this.switchTimers.push(timer);
       } else if (!params.bypass && !this.isStarted) {
         // Restart the loop so unbypassing immediately produces sound.
         this.start(this.ctx.currentTime);

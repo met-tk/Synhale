@@ -128,22 +128,35 @@ export function renderCoronaOrbit(
 
   // Batch 1B: Illuminated active sweep vernier ticks (smooth sub-pixel sweep)
   if (continuousActiveTick > 0.01) {
-    ctx.beginPath();
     ctx.lineWidth = Math.max(minHairline * 1.3, 0.85);
     const activeTickAlpha = 0.38 + 0.28 * macro + 0.12 * resonancePulse;
 
-    for (let i = 0; i <= activeFullTicks && i < VERNIER_TICKS; i++) {
-      const isMajor = i % 6 === 0;
-      const innerT = vernierR - (isMajor ? 5.5 : 3.0);
-      const outerT = vernierR + (isMajor ? 3.2 : 1.5);
-      const tickAlpha = (i === activeFullTicks ? activeTickAlpha * leadingTickAlphaFrac : activeTickAlpha);
-      if (tickAlpha > 0.02) {
-        ctx.strokeStyle = `${mono}${tickAlpha.toFixed(3)})`;
-        ctx.beginPath();
+    // Batched into 8 alpha buckets to avoid per-tick beginPath/stroke churn
+    const ALPHA_BUCKETS = 8;
+    for (let bucket = ALPHA_BUCKETS; bucket >= 0; bucket--) {
+      const bucketAlpha = (bucket / ALPHA_BUCKETS) * activeTickAlpha;
+      if (bucketAlpha <= 0.02) continue;
+      let pathStarted = false;
+      for (let i = 0; i <= activeFullTicks && i < VERNIER_TICKS; i++) {
+        const tickAlpha = i === activeFullTicks ? activeTickAlpha * leadingTickAlphaFrac : activeTickAlpha;
+        if (tickAlpha <= 0.02) continue;
+        const quantized = Math.min(
+          ALPHA_BUCKETS,
+          Math.max(0, Math.round((tickAlpha / activeTickAlpha) * ALPHA_BUCKETS))
+        );
+        if (quantized !== bucket) continue;
+        const isMajor = i % 6 === 0;
+        const innerT = vernierR - (isMajor ? 5.5 : 3.0);
+        const outerT = vernierR + (isMajor ? 3.2 : 1.5);
+        if (!pathStarted) {
+          ctx.beginPath();
+          ctx.strokeStyle = `${mono}${((bucket / ALPHA_BUCKETS) * activeTickAlpha).toFixed(3)})`;
+          pathStarted = true;
+        }
         ctx.moveTo(innerT * VERNIER_COS[i], innerT * VERNIER_SIN[i]);
         ctx.lineTo(outerT * VERNIER_COS[i], outerT * VERNIER_SIN[i]);
-        ctx.stroke();
       }
+      if (pathStarted) ctx.stroke();
     }
   }
 

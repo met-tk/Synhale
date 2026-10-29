@@ -50,8 +50,3 @@ export function readAccentRgb(shade: AccentShade, fallbackHex: string): string {
   }
   return fallbackHex;
 }
-
-/** Live CSS var reference for SVG style props (updates without re-render). */
-export function accentVar(shade: AccentShade): string {
-  return `var(--acc-${shade}, var(--synhale-accent-fallback, #38bdf8))`;
-}

@@ -460,19 +460,45 @@ export function evaluateOrganicBreathMotion(
   const aperture = calculateMechanicalAperture(stage, stageProgress, time);
   const waveDrift = calculateWaveDrift(stage, stageProgress, time);
 
-  return {
-    macro,
-    scale,
-    luminance,
-    bloomBlur: bloom.blur,
-    bloomAlpha: bloom.alpha,
-    audioTremor,
-    velocity,
-    tension,
-    damping,
-    aperture,
-    waveDrift,
-    getLayerMacro: (layerIndex: number, totalLayers: number) =>
-      calculateLayerMacro(stage, stageProgress, layerIndex, totalLayers, time)
-  };
+  // 复用模块级对象:60fps 热循环内避免每帧 3 次分配(metrics + bloom + closure)。
+  // 消费方(canvasRenderer/presets)只在同一帧内同步读取,不持有跨帧引用。
+  REUSED_METRICS.macro = macro;
+  REUSED_METRICS.scale = scale;
+  REUSED_METRICS.luminance = luminance;
+  REUSED_METRICS.bloomBlur = bloom.blur;
+  REUSED_METRICS.bloomAlpha = bloom.alpha;
+  REUSED_METRICS.audioTremor = audioTremor;
+  REUSED_METRICS.velocity = velocity;
+  REUSED_METRICS.tension = tension;
+  REUSED_METRICS.damping = damping;
+  REUSED_METRICS.aperture = aperture;
+  REUSED_METRICS.waveDrift = waveDrift;
+  return REUSED_METRICS;
 }
+
+const REUSED_METRICS: OrganicMotionMetrics = {
+  macro: 0.5,
+  scale: 1.0,
+  luminance: 0.5,
+  bloomBlur: 0,
+  bloomAlpha: 0,
+  audioTremor: 0,
+  velocity: 0,
+  tension: 0.5,
+  damping: 0.5,
+  aperture: 0.5,
+  waveDrift: 0,
+  getLayerMacro(layerIndex: number, totalLayers: number) {
+    return calculateLayerMacro(
+      CURRENT_EVAL_STAGE,
+      CURRENT_EVAL_STAGE_PROGRESS,
+      layerIndex,
+      totalLayers,
+      CURRENT_EVAL_TIME
+    );
+  }
+};
+
+let CURRENT_EVAL_STAGE: BreathStage = 'inhale';
+let CURRENT_EVAL_STAGE_PROGRESS = 0;
+let CURRENT_EVAL_TIME = 0;

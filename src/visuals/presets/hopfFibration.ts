@@ -18,6 +18,15 @@ const FIBER_COUNT = 24;
 const FIBER_SAMPLES = 48;
 const QUANTA_COUNT = 12;
 
+// Loop-invariant unit-circle LUT for the fiber sampling angle (theta depends only on s)
+const FIBER_COS_T = new Float64Array(FIBER_SAMPLES + 1);
+const FIBER_SIN_T = new Float64Array(FIBER_SAMPLES + 1);
+for (let s = 0; s <= FIBER_SAMPLES; s++) {
+  const theta = (s / FIBER_SAMPLES) * Math.PI * 2;
+  FIBER_COS_T[s] = Math.cos(theta);
+  FIBER_SIN_T[s] = Math.sin(theta);
+}
+
 export function renderHopfFibration(
   ctx: CanvasRenderingContext2D,
   params: VisualRenderParams,
@@ -84,6 +93,10 @@ export function renderHopfFibration(
   const cosPitch = Math.cos(pitch);
   const sinPitch = Math.sin(pitch);
 
+  // Global precession around Z (loop-invariant per frame)
+  const cosP = Math.cos(precession);
+  const sinP = Math.sin(precession);
+
   // =========================================================================
   // LAYER 1: 24 Intertwined Villarceau Circles (Hopf Fibration Vortex Flow)
   // Generating the infinite self-swallowing smoke-ring optical illusion
@@ -126,9 +139,8 @@ export function renderHopfFibration(
     ctx.strokeStyle = `${mono}${fiberAlpha})`;
 
     for (let s = 0; s <= FIBER_SAMPLES; s++) {
-      const theta = (s / FIBER_SAMPLES) * Math.PI * 2;
-      const cosT = Math.cos(theta);
-      const sinT = Math.sin(theta);
+      const cosT = FIBER_COS_T[s];
+      const sinT = FIBER_SIN_T[s];
 
       // Point on the Villarceau circle in 3D space
       const x3d = R * (cosT * ux + sinT * vx) + nx * r * 0.45;
@@ -136,8 +148,6 @@ export function renderHopfFibration(
       const z3d = R * (sinT * vz) + nz * r * 0.45;
 
       // Global precession around Z
-      const cosP = Math.cos(precession);
-      const sinP = Math.sin(precession);
       const rotX = x3d * cosP - y3d * sinP;
       const rotY = x3d * sinP + y3d * cosP;
       const rotZ = z3d;

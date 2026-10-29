@@ -270,10 +270,13 @@ export class OscBChannel implements AudioSourceNode {
       // Deep bypass: stop noiseSource + motionLfo once the 5ms ramp reaches zero.
       // start() rebuilds them on next unbypass — topology-neutral, no clicks.
       if (params.bypass && this.isStarted) {
-        setTimeout(() => {
+        const timer = setTimeout(() => {
+          const idx = this.switchTimers.indexOf(timer);
+          if (idx !== -1) this.switchTimers.splice(idx, 1);
           if (this.isDisposed || !this.currentParams.bypass) return;
           this.stop(this.ctx.currentTime);
         }, 8);
+        this.switchTimers.push(timer);
       } else if (!params.bypass && !this.isStarted) {
         this.start(this.ctx.currentTime);
       }

@@ -21,8 +21,6 @@ export interface PerformanceBudget {
   modulationThrottleMs: number;
   /** 是否允许使用 canvas shadowBlur (Android WebView 上是昂贵的软件渲染) */
   allowShadowBlur: boolean;
-  /** 是否允许 4x oversampling (WaveShaper 抗混叠) */
-  allow4xOversampling: boolean;
   /** 是否在 bypass 时真正断开昂贵节点 (Convolver, WaveShaper) */
   aggressiveBypassDisconnect: boolean;
 }
@@ -91,7 +89,6 @@ function buildBudget(tier: PerformanceTier, isNative: boolean, isTouch: boolean)
     maxDpr: tier === 'low' ? 1 : tier === 'medium' ? 1.5 : 2,
     modulationThrottleMs: tier === 'low' ? 33 : 16, // 30Hz vs 60Hz
     allowShadowBlur: tier !== 'low',
-    allow4xOversampling: tier === 'high',
     aggressiveBypassDisconnect: tier !== 'high', // 中低端更激进
   };
 }
@@ -105,11 +102,6 @@ export function getPerformanceBudget(): PerformanceBudget {
   const tier = estimateTier(isNative, isTouch);
   cachedBudget = buildBudget(tier, isNative, isTouch);
   return cachedBudget;
-}
-
-/** 仅测试用:重置缓存 */
-export function __resetPerformanceBudgetForTests(): void {
-  cachedBudget = null;
 }
 
 /** 仅测试用:强制固定档位 (绕过 navigator 检测,保证回归基线确定性) */

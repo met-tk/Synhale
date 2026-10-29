@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { X, Trash2, Check, Sliders, Activity, Wind, Waves, Compass, Clock, Maximize2 } from 'lucide-react';
 import { ThemeContext } from '../../theme/ThemeProvider';
 import { useModalDialog } from '../../hooks/useModalDialog';
-import type { ModulationRoute, ModulationSource, FullBreathCurveData } from '../../../types';
+import type { ModulationRoute, ModulationSource, FullBreathCurveData, BreathStage } from '../../../types';
 import {
   createDefaultBreathCurveData,
   generateStageSvgPath,
@@ -27,7 +27,8 @@ export interface ModulationCardProps {
   className?: string;
   breathMacro?: number;
   isPlaying?: boolean;
-  clockSnapshot?: any;
+  breathStage?: BreathStage;
+  stageProgress?: number;
   lfo1Rate?: number;
   lfo2Rate?: number;
   isDark?: boolean;
@@ -94,7 +95,8 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
   className = '',
   breathMacro = 0.5,
   isPlaying = false,
-  clockSnapshot,
+  breathStage,
+  stageProgress,
   lfo1Rate = 0.15,
   lfo2Rate = 0.08,
   isDark: propIsDark
@@ -193,7 +195,7 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
     if (!isPlaying) return 0;
     switch (selectedSource) {
       case 'breathMacro': {
-        const raw = clockSnapshot?.breathMacro ?? breathMacro ?? 0.5;
+        const raw = breathMacro ?? 0.5;
         const bm = Math.max(0, Math.min(1, raw));
         return isBipolar ? (bm * 2 - 1) : bm;
       }
@@ -208,8 +210,8 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
         return isBipolar ? raw : (raw + 1) / 2;
       }
       case 'stageProgress': {
-        const stage = clockSnapshot?.currentStage ?? 'inhale';
-        const progress = Math.max(0, Math.min(1, clockSnapshot?.stageProgress ?? 0));
+        const stage = breathStage ?? 'inhale';
+        const progress = Math.max(0, Math.min(1, stageProgress ?? 0));
         const prevTarget: number =
           stage === 'inhale'
             ? stageMultipliers.holdOut
@@ -282,7 +284,7 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
   const renderSourceGraphic = () => {
     switch (selectedSource) {
       case 'breathMacro': {
-        const rawBreath = clockSnapshot?.breathMacro ?? breathMacro ?? 0.5;
+        const rawBreath = breathMacro ?? 0.5;
         const breathFactor = Number.isFinite(rawBreath) ? Math.max(0, Math.min(1, rawBreath)) : 0.5;
         const radius = 10 + 22 * breathFactor;
         return (
@@ -429,8 +431,8 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
       }
 
       case 'stageProgress': {
-        const stage = clockSnapshot?.currentStage ?? 'inhale';
-        const progress = Number.isFinite(clockSnapshot?.stageProgress) ? Math.max(0, Math.min(1, clockSnapshot.stageProgress)) : 0;
+        const stage = breathStage ?? 'inhale';
+        const progress = Number.isFinite(stageProgress) ? Math.max(0, Math.min(1, stageProgress as number)) : 0;
         const totalW = 380;
         const totalH = 105;
         const stageW = totalW / 4; // 95px per stage

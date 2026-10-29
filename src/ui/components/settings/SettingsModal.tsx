@@ -1,5 +1,6 @@
 import React from 'react';
 import { useModalDialog } from '../../hooks/useModalDialog';
+import { APP_VERSION } from '../../../appVersion';
 import {
   Settings,
   X,
@@ -972,7 +973,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className={`text-xs font-mono font-medium mt-1 inline-block ${
                   isDark ? 'text-sky-300' : 'text-sky-700'
                 }`}>
-                  1.0.4
+                  {APP_VERSION}
                 </span>
               </div>
 

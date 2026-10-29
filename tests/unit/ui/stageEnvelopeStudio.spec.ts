@@ -25,8 +25,7 @@ describe('StageEnvelopeStudio Dedicated MSEG Workspace', () => {
         onClose: handleClose,
         onSave: handleSave,
         currentStage: 'inhale',
-        stageProgress: 0.35,
-        isPlaying: true
+        stageProgress: 0.35
       })
     );
 

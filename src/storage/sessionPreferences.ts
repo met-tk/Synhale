@@ -43,6 +43,11 @@ function safeId(value: unknown, fallback: string): string {
 /** Validates and repairs arbitrary stored data into safe SessionPreferences. */
 export function repairSessionPreferences(raw: unknown): SessionPreferences {
   if (!isRecord(raw)) return { ...DEFAULT_SESSION_PREFERENCES };
+  // A payload written by a different schema version may silently coerce into
+  // wrong values — reset to defaults instead.
+  if (raw.schemaVersion !== SESSION_PREFERENCES_SCHEMA_VERSION) {
+    return { ...DEFAULT_SESSION_PREFERENCES };
+  }
 
   const visualPreset = VISUAL_PRESET_IDS.includes(raw.visualPreset as VisualPresetId)
     ? (raw.visualPreset as VisualPresetId)

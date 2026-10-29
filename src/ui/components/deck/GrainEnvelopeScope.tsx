@@ -82,7 +82,10 @@ export const GrainEnvelopeScope: React.FC<GrainEnvelopeScopeProps> = ({
   const x3 = Math.max(x2 + 8, Math.min(vbW - 4, baseX3 + (activeDraggingNode === 'duration' ? durationDragSvgDx : 0)));
   const currentGraphW = x3 - x0;
 
-  // Build SVG Path based on envelope shape (D31: dynamically responds to attackFrac, holdFrac, releaseFrac)
+  // Build SVG Path based on envelope shape (D31: dynamically responds to attackFrac, holdFrac, releaseFrac).
+  // Memoized: the deck re-renders at modulation tick rate and this path involves
+  // 33-point transcendental sampling per re-render.
+  const { pathD, fillD } = React.useMemo(() => {
   const sampleSmoothPath = (evalEnv: (t: number) => number): string => {
     const points: string[] = [];
     const numSteps = 32;
@@ -142,7 +145,9 @@ export const GrainEnvelopeScope: React.FC<GrainEnvelopeScopeProps> = ({
     pathD = `M ${x0} ${yBase} L ${x1} ${yPeak} L ${x2} ${yPeak} L ${x3} ${yBase}`;
   }
 
-  const fillD = `${pathD} L ${x3} ${yBase} L ${x0} ${yBase} Z`;
+  const fill = `${pathD} L ${x3} ${yBase} L ${x0} ${yBase} Z`;
+  return { pathD, fillD: fill };
+  }, [shape, attackFrac, holdFrac, releaseFrac, x0, x1, x2, x3, yBase, yPeak, currentGraphW]);
 
   // Pointer drag interactions for Attack / Release / Duration End Node
   const handlePointerDown = (node: 'attack' | 'release' | 'duration', e: React.PointerEvent) => {

@@ -16,6 +16,7 @@
 import { loadRealAmbientAudioBuffer } from './nodes/AmbientSoundscapeLibrary';
 import { loadGranularSampleBuffer, GRANULAR_SAMPLE_PRESETS } from './nodes/GranularSampleLibrary';
 import { loadRealNoiseBuffer } from './dsp/pinkNoise';
+import { getPerformanceBudget } from '../performance/budget';
 
 export interface PrewarmProgress {
   /** 0..1 overall progress */
@@ -40,6 +41,13 @@ const PRIMARY_AMBIENT_IDS = [
 const NOISE_TYPES = ['pink', 'white', 'brown', 'violet'] as const;
 
 /**
+ * 低配设备(典型: 中低端 Android WebView)的精简预热集。
+ * 全量预热会把所有样本解码为 PCM(体积约为 MP3 的 ~10 倍),在低内存设备上
+ * 触发 GC 卡顿甚至 OOM。低端档位只预热默认播放路径,其余走惰性加载。
+ */
+const LOW_TIER_GRANULAR_IDS = ['tibetanChimes', 'oceanTide', 'crystalHarp'] as const;
+
+/**
  * Eagerly preloads every sample the default playback path might touch.
  * Resolves when all buffers are in cache (or have permanently failed).
  *
@@ -50,7 +58,11 @@ export async function prewarmAllAudioSamples(
   ctx: BaseAudioContext,
   onProgress?: (p: PrewarmProgress) => void
 ): Promise<void> {
-  const granularIds = Object.keys(GRANULAR_SAMPLE_PRESETS);
+  // 低端设备只预热默认播放路径,其余样本首次使用时惰性解码
+  const budget = getPerformanceBudget();
+  const granularIds = budget.tier === 'low'
+    ? LOW_TIER_GRANULAR_IDS.filter(id => id in GRANULAR_SAMPLE_PRESETS)
+    : Object.keys(GRANULAR_SAMPLE_PRESETS);
   const total = PRIMARY_AMBIENT_IDS.length + granularIds.length + NOISE_TYPES.length;
   let completed = 0;
 

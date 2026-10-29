@@ -1,123 +1,235 @@
 ; =====================================================================
-; Synhale NSIS 安装/卸载增强脚本 (electron-builder include)
-; - 通过 customCheckAppRunning 宏完全替换 electron-builder 内置的
-;   CHECK_APP_RUNNING 逻辑（内置逻辑用 PowerShell/tasklist 管道探测，
-;   易误报且失败即要求"手动关闭"，体验差）。
-; - 自定义流程：nsProcess 原生枚举 -> taskkill 温和关闭 -> 轮询等待
-;   (覆盖 Electron 多进程退出延迟) -> 强杀 -> 轮询确认 -> 仅在真正
-;   关不掉时提示，"重试"会再次自动执行整个关闭流程。
-; - 安装时：若检测到旧版本 -> 更新模式（覆盖安装、保留用户数据）
+; Synhale NSIS installer/uninstaller enhancements (electron-builder include)
+;
+; Design goals (v1.2.0 rewrite):
+;   1. Robust app shutdown — modeled after the Jot setup wizard's "never
+;      block the install" philosophy:
+;        detect (exact snapshot match) -> graceful taskkill -> poll ->
+;        force kill -> confirm. Silent mode never blocks automation.
+;   2. No nsProcess plugin, no cmd pipelines. Both are broken on some
+;      Windows 10 builds (verified on 26100):
+;        - nsProcess 3.4.1 returns error code 6 for every query,
+;          which made the old macro mis-detect "app running" and pop
+;          "Synhale cannot be closed" even when nothing was running.
+;        - nsExec::Exec with a cmd.exe pipe returns 255 (electron-builder's
+;          stock FIND_PROCESS has the same defect here).
+;      Detection instead uses a pure-Win32 Toolhelp32 snapshot via
+;      System::Call (no plugins, no child processes, no window flash),
+;      and closing uses plain `taskkill /IM` (single command, no pipe —
+;      verified working through nsExec).
+;   3. Zero hardcoded paths / versions. Update detection and old-version
+;      uninstall are handled entirely by electron-builder itself: it reads
+;      the previous InstallLocation from the registry and silently runs the
+;      old uninstaller with --updated, preserving user data. Nothing to do
+;      in customInit.
+;   4. Tolerant update path: the legacy 1.0.0 uninstaller has a known
+;      silent-mode defect (returns exit code 2). customUnInstallCheck keeps
+;      the install going even when the old uninstaller reports failure —
+;      files are overwritten in place either way.
+;
+; Scope: installed by the per-user NSIS target defined in package.json
+; ("build.nsis", assisted installer, allowToChangeInstallationDirectory).
 ; =====================================================================
 !include "LogicLib.nsh"
 
 ; ---------------------------------------------------------------------
-; 关闭正在运行的 Synhale 进程（单轮尝试）
-; 输出：$R9 = 0 已释放 / 1 本来未运行 / 2 无法关闭
-; 注意：本宏只在 customCheckAppRunning 中展开一次，重试通过外层回跳实现。
+; Synhale_FindApp — exact, case-insensitive process-name detection via a
+; Toolhelp32 snapshot. No plugins, no child processes.
+; Implemented as a function (not a macro) so its loop labels are declared
+; exactly once — customCheckAppRunning polls it repeatedly.
+; In:  $R8 = exe name to look for
+; Out: $R9 = 0  process is running
+;      $R9 = 1  process is not running
+; Uses $R0 (snapshot handle), $R1 (PROCESSENTRY32 buffer), $R4 (loop rc),
+;      $R5/$R6 (name copies).
 ; ---------------------------------------------------------------------
-!macro CloseRunningSynhale
+; Only one variant is defined per makensis pass (BUILD_UNINSTALLER is set
+; only when electron-builder compiles the standalone uninstaller); defining
+; both would trip makensis warning 6010 "function not referenced", which
+; electron-builder's -WX promotes to a build error.
+;
+; Wide (W) APIs are mandatory: electron-builder compiles with x86-unicode,
+; where System::Call marshals 't' strings as UTF-16. The ANSI variants
+; (Process32First/lstrcmpiA) worked in an ANSI test build but never matched
+; in the unicode installer, so detection always reported "not running" and
+; the app was never closed (verified: t19 minimal unicode test — explorer
+; found, nonexistent not found, case-insensitive).
+; PROCESSENTRY32W: 9 dwords (36 bytes) then WCHAR szExeFile[260] @ offset 36;
+; &t260 reads 260 TCHARs = 520 bytes, exactly the field size.
+!ifdef BUILD_UNINSTALLER
+Function un.SynhaleFindApp
   StrCpy $R9 1
-  nsProcess::_FindProcess "Synhale.exe"
-  Pop $R0
-  ${If} $R0 == 0
+  System::Call 'kernel32::CreateToolhelp32Snapshot(i 2, i 0) p .r0'
+  StrCmp $0 0 synhale_un_find_done
+  System::Alloc 556
+  Pop $1
+  System::Call '*$1(i 556)'
+  System::Call 'kernel32::Process32FirstW(p r0, p r1) i .r4'
+  synhale_un_scan:
+    StrCmp $4 0 synhale_un_scan_end
+    System::Call '*$1(i, i, i, i, i, i, i, i, i, &t260 .r5)'
+    StrCpy $R5 $5
+    System::Call 'kernel32::lstrcmpiW(t R5, t R8) i .r6'
+    StrCmp $6 0 synhale_un_found
+    System::Call 'kernel32::Process32NextW(p r0, p r1) i .r4'
+    Goto synhale_un_scan
+  synhale_un_found:
     StrCpy $R9 0
+  synhale_un_scan_end:
+  System::Free $1
+  System::Call 'kernel32::CloseHandle(p r0)'
+  synhale_un_find_done:
+FunctionEnd
+!else
+Function SynhaleFindApp
+  StrCpy $R9 1
+  System::Call 'kernel32::CreateToolhelp32Snapshot(i 2, i 0) p .r0'
+  StrCmp $0 0 synhale_find_done
+  System::Alloc 556
+  Pop $1
+  System::Call '*$1(i 556)'
+  System::Call 'kernel32::Process32FirstW(p r0, p r1) i .r4'
+  synhale_scan:
+    StrCmp $4 0 synhale_scan_end
+    System::Call '*$1(i, i, i, i, i, i, i, i, i, &t260 .r5)'
+    StrCpy $R5 $5
+    System::Call 'kernel32::lstrcmpiW(t R5, t R8) i .r6'
+    StrCmp $6 0 synhale_found
+    System::Call 'kernel32::Process32NextW(p r0, p r1) i .r4'
+    Goto synhale_scan
+  synhale_found:
+    StrCpy $R9 0
+  synhale_scan_end:
+  System::Free $1
+  System::Call 'kernel32::CloseHandle(p r0)'
+  synhale_find_done:
+FunctionEnd
+!endif
 
-    ; 1) 温和关闭：发送 WM_CLOSE，允许应用保存呼吸会话/音频状态
-    nsExec::ExecToLog 'taskkill /IM "Synhale.exe"'
+!macro Synhale_FindApp
+  StrCpy $R8 "${APP_EXECUTABLE_FILENAME}"
+  !ifdef BUILD_UNINSTALLER
+    Call un.SynhaleFindApp
+  !else
+    Call SynhaleFindApp
+  !endif
+!macroend
 
-    ; 2) 轮询等待所有同名进程退出（含 GPU/渲染子进程的退出延迟）
-    StrCpy $R8 0
-    poll_wait_${__MACRO__}:
-      nsProcess::_FindProcess "Synhale.exe"
-      Pop $R0
-      StrCmp $R0 "0" poll_alive_${__MACRO__} poll_wait_done_${__MACRO__}
-      poll_alive_${__MACRO__}:
-      IntCmp 6 $R8 poll_wait_done_${__MACRO__} poll_wait_done_${__MACRO__} poll_wait_more_${__MACRO__}
-      poll_wait_more_${__MACRO__}:
-      Sleep 800
-      IntOp $R8 $R8 + 1
-      Goto poll_wait_${__MACRO__}
-    poll_wait_done_${__MACRO__}:
-
-    ; 3) 仍存活 -> 强制结束
-    ${If} $R0 == 0
-      nsProcess::_KillProcess "Synhale.exe"
-      Pop $R0
-      StrCpy $R8 0
-      poll_confirm_${__MACRO__}:
-        nsProcess::_FindProcess "Synhale.exe"
-        Pop $R0
-        StrCmp $R0 "0" poll_confirm_alive_${__MACRO__} poll_confirm_done_${__MACRO__}
-        poll_confirm_alive_${__MACRO__}:
-        IntCmp 4 $R8 poll_confirm_done_${__MACRO__} poll_confirm_done_${__MACRO__} poll_confirm_more_${__MACRO__}
-        poll_confirm_more_${__MACRO__}:
-        Sleep 800
-        IntOp $R8 $R8 + 1
-        Goto poll_confirm_${__MACRO__}
-      poll_confirm_done_${__MACRO__}:
-      ${If} $R0 == 0
-        StrCpy $R9 2
-      ${EndIf}
-    ${EndIf}
+; ---------------------------------------------------------------------
+; Synhale_KillApp — close the app via taskkill (single command, no pipe).
+; _FORCE: 0 = graceful (WM_CLOSE), 1 = force (/F).
+; Uses $R0 (nsExec rc).
+; ---------------------------------------------------------------------
+!macro Synhale_KillApp _FORCE
+  ${If} ${_FORCE} == 1
+    nsExec::Exec `"$SYSDIR\cmd.exe" /C taskkill /F /IM "${APP_EXECUTABLE_FILENAME}"`
+    Pop $R0
+  ${Else}
+    nsExec::Exec `"$SYSDIR\cmd.exe" /C taskkill /IM "${APP_EXECUTABLE_FILENAME}"`
+    Pop $R0
   ${EndIf}
 !macroend
 
 ; ---------------------------------------------------------------------
-; 替换 electron-builder 内置的 CHECK_APP_RUNNING（安装器与卸载器共用）
+; Close a running Synhale process tree (single attempt).
+; Out: $R9 = 0  closed / closing
+;      $R9 = 1  was not running
+;      $R9 = 2  could not be closed
+; $R8 = poll counter.
+; ---------------------------------------------------------------------
+!macro Synhale_CloseApp
+  !insertmacro Synhale_FindApp
+  ${If} $R9 != 0
+    ; Not running — nothing to do.
+    Goto synhale_close_done
+  ${EndIf}
+
+  ; 1) Graceful close: taskkill without /F sends WM_CLOSE to windowed
+  ;    processes, letting the app save session state. nsExec runs hidden.
+  !insertmacro Synhale_KillApp 0
+  Sleep 300
+
+  ; 2) Poll up to ~6s: Electron's GPU/renderer children exit with delay.
+  StrCpy $R8 0
+  synhale_poll:
+    !insertmacro Synhale_FindApp
+    ${If} $R9 != 0
+      Goto synhale_close_done
+    ${EndIf}
+    IntCmp $R8 7 synhale_poll_force synhale_poll_force synhale_poll_more
+    synhale_poll_more:
+      Sleep 800
+      IntOp $R8 $R8 + 1
+      Goto synhale_poll
+
+  ; 3) Still alive -> force kill, then confirm for up to ~3s.
+  synhale_poll_force:
+    !insertmacro Synhale_KillApp 1
+    StrCpy $R8 0
+    synhale_confirm:
+      !insertmacro Synhale_FindApp
+      ${If} $R9 != 0
+        Goto synhale_close_done
+      ${EndIf}
+      IntCmp $R8 3 synhale_confirm_fail synhale_confirm_fail synhale_confirm_more
+      synhale_confirm_more:
+        Sleep 800
+        IntOp $R8 $R8 + 1
+        Goto synhale_confirm
+
+    synhale_confirm_fail:
+      StrCpy $R9 2
+
+  synhale_close_done:
+!macroend
+
+; ---------------------------------------------------------------------
+; Replaces electron-builder's built-in CHECK_APP_RUNNING (shared by the
+; installer and the uninstaller).
 ; ---------------------------------------------------------------------
 !macro customCheckAppRunning
-  ensure_start_${__MACRO__}:
-    !insertmacro CloseRunningSynhale
-    StrCmp $R9 "2" 0 ensure_done_${__MACRO__}
-    ; 静默模式（卸载器被安装器 /S 调用时）下不弹窗，直接重试一次后放弃
-    ${If} ${Silent}
-      ; 复用主流程标签再执行一轮关闭（通过回跳，避免宏二次展开）
-      Goto ensure_start_${__MACRO__}_silent_retry
+  synhale_ensure:
+    !insertmacro Synhale_CloseApp
+
+    ${If} $R9 == 2
+      ${If} ${Silent}
+        ; Silent mode (e.g. uninstaller invoked with /S by the installer):
+        ; never block automation — one more force-kill, then continue.
+        !insertmacro Synhale_KillApp 1
+        Sleep 500
+      ${Else}
+        MessageBox MB_RETRYCANCEL|MB_ICONSTOP "Synhale 无法自动关闭（可能正以更高权限运行）。$\r$\n$\r$\n点击“重试”将再次尝试自动关闭；点击“取消”退出。" /SD IDRETRY IDRETRY synhale_ensure IDCANCEL synhale_cancel
+        Goto synhale_ensure
+      ${EndIf}
     ${EndIf}
-    MessageBox MB_RETRYCANCEL|MB_ICONSTOP "Synhale 无法自动关闭（可能以更高权限运行）。$\r$\n$\r$\n点击“重试”将再次尝试自动关闭；点击“取消”退出安装。" /SD IDRETRY IDRETRY ensure_start_${__MACRO__} IDCANCEL ensure_cancel_${__MACRO__}
-    Goto ensure_start_${__MACRO__}
-  ensure_start_${__MACRO__}_silent_retry:
-    ; 静默分支：直接强杀后结束，不再循环
-    nsProcess::_KillProcess "Synhale.exe"
-    Pop $R0
-    Goto ensure_done_${__MACRO__}
-  ensure_cancel_${__MACRO__}:
+    Goto synhale_done
+  synhale_cancel:
     Quit
-  ensure_done_${__MACRO__}:
+  synhale_done:
 !macroend
 
 ; ---------------------------------------------------------------------
-; 安装/更新初始化：更新模式检测
+; Install/update init: intentionally empty.
+;
+; electron-builder already:
+;   - detects a previous installation via the registry
+;     (Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}),
+;   - pre-fills the install directory from the recorded InstallLocation
+;     (works for custom install paths, not just the default per-user dir),
+;   - runs the old uninstaller silently with --updated / KEEP_APP_DATA so
+;     user data (settings, breath sessions, presets) is preserved.
+; The previous hand-rolled update-mode detection here hardcoded the default
+; install path and the version string, breaking whenever either changed.
 ; ---------------------------------------------------------------------
 !macro customInit
-  ; --- 最早期主动关闭运行中的 Synhale 进程 ---
-  ; 必须在卸载旧版本之前完成，否则旧卸载器会因文件占用而静默失败。
-  ; 复用 CloseRunningSynhale 宏（展开一次）。
-  !insertmacro CloseRunningSynhale
-  ; 若仍有关不掉的，再强杀一次兜底（不弹窗，静默处理）
-  StrCmp $R9 "2" 0 init_close_done
-  nsProcess::_KillProcess "Synhale.exe"
-  Pop $R0
-  init_close_done:
-
-  ; --- 更新模式检测：默认每用户安装目录存在卸载器即视为已有安装 ---
-  IfFileExists "$LOCALAPPDATA\Programs\Synhale\Uninstall Synhale.exe" 0 fresh_install
-    MessageBox MB_OK|MB_ICONINFORMATION "检测到已安装的 Synhale。$\r$\n$\r$\n安装程序将以更新模式运行：旧版本将被替换为 1.0.1，你的设置与呼吸会话数据（用户数据目录）将被完整保留。" /SD IDOK IDOK update_ok
-    Abort
-  update_ok:
-    Goto init_done
-  fresh_install:
-    ; 全新安装：无需提示，静默继续
-  init_done:
 !macroend
 
 ; ---------------------------------------------------------------------
-; 替换默认的"卸载旧版本失败"处理：不弹窗、不退出，直接继续覆盖安装。
-; 旧 1.0.0 卸载器存在静默模式缺陷（返回错误码 2），无法通过新安装器
-; 修复，因此更新流程改为"尽力卸载旧版，失败则直接覆盖安装"。
+; Tolerant handling of "old uninstaller failed": don't pop a dialog and
+; don't abort — the new files overwrite the old ones in place anyway.
+; Kept for the known 1.0.0 uninstaller silent-mode defect (exit code 2).
 ; ---------------------------------------------------------------------
 !macro customUnInstallCheck
-  ; 不做任何错误处理，ClearErrors 后直接 Return，安装流程继续
   ClearErrors
 !macroend
 

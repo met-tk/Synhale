@@ -28,7 +28,7 @@ export interface BipolarFaderProps {
   onLongPress?: () => void;
 }
 
-export const BipolarFader: React.FC<BipolarFaderProps> = ({
+export const BipolarFader = React.memo(function BipolarFader({
   id,
   label,
   ariaLabel,
@@ -47,7 +47,7 @@ export const BipolarFader: React.FC<BipolarFaderProps> = ({
   assignedModulation,
   liveModOffset = 0,
   onLongPress
-}) => {
+}: BipolarFaderProps) {
   const min = propMin ?? (bipolar ? -1.0 : 0.0);
   const max = propMax ?? 1.0;
   const trackRef = useRef<HTMLDivElement>(null);
@@ -374,4 +374,4 @@ export const BipolarFader: React.FC<BipolarFaderProps> = ({
       </span>
     </div>
   );
-};
+});

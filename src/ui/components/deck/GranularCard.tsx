@@ -115,6 +115,16 @@ export const GranularCard: React.FC<GranularCardProps> = ({
 
   const sampleDurationGetter = propGetSampleDuration ?? getSampleDuration;
 
+  // Stable identity across parent re-renders (modulation ticks) so the
+  // GrainSourceVisualizer rAF loop is not torn down and rebuilt every frame.
+  const resolvedSampleId = granularParams.sampleId || 'handpan';
+  const sampleMetadata = React.useMemo(() => ({
+    sampleRate: 44100,
+    channels: 2,
+    duration: sampleDurationGetter(resolvedSampleId) ?? GRANULAR_SAMPLE_PRESETS[resolvedSampleId]?.duration ?? 3.6,
+    name: GRANULAR_SAMPLE_PRESETS[resolvedSampleId]?.name ?? 'Handpan'
+  }), [sampleDurationGetter, resolvedSampleId]);
+
   return (
     <div
       key={sourceId}
@@ -179,17 +189,12 @@ export const GranularCard: React.FC<GranularCardProps> = ({
       }`}>
         <div className="flex-1 min-w-[200px] h-[120px]">
           <GrainSourceVisualizer
-            sampleId={granularParams.sampleId || 'handpan'}
+            sampleId={resolvedSampleId}
             position={granularParams.position ?? 0.25}
             positionJitter={granularParams.positionJitter ?? 0.0}
             rangeStart={granularParams.rangeStart ?? 0.0}
             rangeEnd={granularParams.rangeEnd ?? 1.0}
-            sampleMetadata={{
-              sampleRate: 44100,
-              channels: 2,
-              duration: sampleDurationGetter(granularParams.sampleId || 'handpan') ?? GRANULAR_SAMPLE_PRESETS[granularParams.sampleId || 'handpan']?.duration ?? 3.6,
-              name: GRANULAR_SAMPLE_PRESETS[granularParams.sampleId || 'handpan']?.name ?? 'Handpan'
-            }}
+            sampleMetadata={sampleMetadata}
             isPlaying={isPlaying}
             bypass={isBypass}
             getLiveGrains={getVisualGrains}

@@ -924,7 +924,7 @@ export class AudioEngine implements AudioEngineApi {
         const instCutoffRoute = this.modulationRoutes[cutoffKnobId] ?? (isSingleton ? this.modulationRoutes['filter-cutoff'] : undefined);
         const instResRoute = this.modulationRoutes[resKnobId] ?? (isSingleton ? this.modulationRoutes['filter-resonance'] : undefined);
 
-        const currentParams = modNode.getParams();
+        const currentParams = instParams;
         const instBaseParams = this.effectModuleParams.get(effId) || currentParams;
         const instBaseCutoff = instBaseParams.cutoff ?? (isSingleton ? baseCutoff : 2000);
         const instBaseRes = instBaseParams.resonance ?? (isSingleton ? baseResonance : 1.0);
@@ -2005,7 +2005,9 @@ export class AudioEngine implements AudioEngineApi {
   }
 
   /**
-   * Removes an effect module from a specific lane and unregisters it to prevent phantom signal routing
+   * Removes an effect module from a specific lane and unregisters it to prevent phantom signal routing.
+   * A dynamically-created instance (e.g. `filter_2`) that is no longer in any lane is disposed
+   * and deleted from the module maps so its Web Audio subgraph is not retained forever.
    */
   removeEffectFromLane(lane: 'laneA' | 'laneB', effectId: string): void {
     if (lane === 'laneA') {
@@ -2015,6 +2017,14 @@ export class AudioEngine implements AudioEngineApi {
       this.laneBOrder = this.laneBOrder.filter(id => id !== effectId);
       this.effectChainB?.unregisterEffect(effectId);
     }
+
+    if (this.laneAOrder.includes(effectId) || this.laneBOrder.includes(effectId)) return;
+    const mod = this.effectModules.get(effectId);
+    if (!mod) return;
+    mod.dispose();
+    this.effectModules.delete(effectId);
+    this.effectModuleParams.delete(effectId);
+    this.filterModuleCacheDirty = true;
   }
 
   /**
@@ -2245,5 +2255,6 @@ export class AudioEngine implements AudioEngineApi {
     try { clearAmbientSoundscapeCache(); } catch (err) { console.warn('AudioEngine.dispose: clearAmbientSoundscapeCache failed', err); }
     try { clearGranularSampleCache(); } catch (err) { console.warn('AudioEngine.dispose: clearGranularSampleCache failed', err); }
     try { clearCueSampleCache(); } catch (err) { console.warn('AudioEngine.dispose: clearCueSampleCache failed', err); }
+    try { ConvolverReverb.clearIrCache(); } catch (err) { console.warn('AudioEngine.dispose: clearIrCache failed', err); }
   }
 }

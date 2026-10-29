@@ -603,6 +603,11 @@ function SynhaleApp(): React.JSX.Element {
         if (canvas && renderer) {
           // Re-run the same getParams closure used by the primary canvas effect.
           // We duplicate the minimal wiring here to avoid coupling the two effects.
+          // Re-apply DPI setup first: DPR / layout may have changed while hidden
+          // (Android app switch, rotation), and the primary effect's observers
+          // do not fire while the WebView is suspended.
+          const ctx = canvas.getContext('2d');
+          if (ctx) setupCanvasDPI(canvas, ctx);
           renderer.start(canvas, () => {
             const snapshot = clockSnapshotRef.current;
             return {
@@ -1611,11 +1616,6 @@ function SynhaleApp(): React.JSX.Element {
     triggerVisualHint(nextPreset.labelZh, nextPreset.label);
   }, [visualPresetGroups, triggerVisualHint]);
 
-  // Synchronize default preset on mount to Cosmic Group III ('spacetimeWarp')
-  useEffect(() => {
-    setVisualPreset('spacetimeWarp');
-  }, []);
-
   const handleCapsulePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     capsuleSwipeRef.current.active = true;
     capsuleSwipeRef.current.startX = e.clientX;
@@ -1892,7 +1892,6 @@ function SynhaleApp(): React.JSX.Element {
         {/* Center Semi-Transparent Arabic Numeral Breath Indicator */}
         <CenterBreathIndicator
           stage={clockSnapshot.currentStage}
-          stageProgress={clockSnapshot.stageProgress}
           remainingSeconds={clockSnapshot.stageRemainingSeconds}
           breathMacro={clockSnapshot.breathMacro}
           isPlaying={isPlaying}
@@ -2653,7 +2652,6 @@ function SynhaleApp(): React.JSX.Element {
                 breathStage={clockSnapshot.currentStage}
                 stageProgress={clockSnapshot.stageProgress}
                 isPlaying={isPlaying}
-                clockSnapshot={clockSnapshot}
                 onChannelStripChange={handleChannelStripChange}
                 onEffectsChange={handleEffectsChange}
                 onModulationRouteAssign={handleModulationRouteAssign}
@@ -2671,8 +2669,6 @@ function SynhaleApp(): React.JSX.Element {
                 activeSources={activeSources}
                 draggingItem={draggingModule}
                 onDragModuleChange={setDraggingModule}
-                onDuplicateSource={handleDuplicateSource}
-                onDeleteSource={handleDeleteSource}
                 onUnstageEffect={handleUnstageEffect}
               />
               </div>

@@ -122,7 +122,14 @@ export const GrainSourceVisualizer: React.FC<GrainSourceVisualizerProps> = ({
       const { w: cachedW, h: cachedH, dpr } = sizeRef.current;
       const w = cachedW || (canvas.width > 0 ? canvas.width / dpr : 120);
       const h = cachedH || (canvas.height > 0 ? canvas.height / dpr : height);
-      if (w <= 0 || h <= 0) return;
+      // Zero-size container: keep the loop alive so it recovers once layout
+      // provides a size again (e.g. card becomes visible / tab restore).
+      if (w <= 0 || h <= 0) {
+        if (isVisuallyActive) {
+          animId = requestAnimationFrame(render);
+        }
+        return;
+      }
       const midY = h / 2;
 
       ctx.save();

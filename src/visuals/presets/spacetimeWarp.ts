@@ -20,6 +20,12 @@ const MERIDIAN_SAMPLES = 48;
 const LATITUDE_SAMPLES = 64;
 const PHOTON_QUANTA = 8;
 
+// Loop-invariant well-depth LUT indexed by normalized radius u (0=core, 1=rim)
+const WELL_DEPTH = new Float64Array(MERIDIAN_SAMPLES + 1);
+for (let s = 0; s <= MERIDIAN_SAMPLES; s++) {
+  WELL_DEPTH[s] = -Math.pow(1.0 - s / MERIDIAN_SAMPLES, 1.85);
+}
+
 export function renderSpacetimeWarp(
   ctx: CanvasRenderingContext2D,
   params: VisualRenderParams,
@@ -95,7 +101,7 @@ export function renderSpacetimeWarp(
 
     // Relativistic depression depth: hyperbolic drop towards the core
     const normalizedR = (rCurrent - coreR) / (outerR - coreR);
-    const zBase = -wellDepth * Math.pow(1.0 - normalizedR, 1.85);
+    const zBase = wellDepth * WELL_DEPTH[Math.round(normalizedR * MERIDIAN_SAMPLES)];
 
     // Gravitational wave ripple perturbation
     const zRipple = gwAmp * Math.sin(normalizedR * Math.PI * 4.0 - gwPhase) * normalizedR;
@@ -150,7 +156,7 @@ export function renderSpacetimeWarp(
       const u = s / MERIDIAN_SAMPLES; // 0.0 (core) to 1.0 (rim)
       const r = coreR + (outerR - coreR) * u;
 
-      const zBase = -wellDepth * Math.pow(1.0 - u, 1.85);
+      const zBase = wellDepth * WELL_DEPTH[s];
       const zRipple = gwAmp * Math.sin(u * Math.PI * 4.0 - gwPhase) * u;
       const z3d = zBase + zRipple;
 

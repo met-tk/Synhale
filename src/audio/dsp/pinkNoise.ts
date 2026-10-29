@@ -133,17 +133,16 @@ export function generateNoiseBufferByType(
     return realNoiseCache.get(cacheKey)!;
   }
 
-  switch (type) {
-    case 'white':
-      return generateWhiteNoiseBuffer(ctx, durationSeconds);
-    case 'brown':
-      return generateBrownNoiseBuffer(ctx, durationSeconds);
-    case 'violet':
-      return generateVioletNoiseBuffer(ctx, durationSeconds);
-    case 'pink':
-    default:
-      return generatePinkNoiseBuffer(ctx, durationSeconds);
-  }
+  const buffer =
+    type === 'white'
+      ? generateWhiteNoiseBuffer(ctx, durationSeconds)
+      : type === 'brown'
+        ? generateBrownNoiseBuffer(ctx, durationSeconds)
+        : type === 'violet'
+          ? generateVioletNoiseBuffer(ctx, durationSeconds)
+          : generatePinkNoiseBuffer(ctx, durationSeconds);
+  realNoiseCache.set(cacheKey, buffer);
+  return buffer;
 }
 
 const realNoiseCache = new Map<string, AudioBuffer>();

@@ -43,7 +43,6 @@ export interface StageEnvelopeStudioProps {
   currentStage?: BreathStage;
   stageProgress?: number;
   targetLabel?: string;
-  isPlaying?: boolean;
   onChange?: (newCurveData: FullBreathCurveData) => void;
   onSave?: (newCurveData: FullBreathCurveData) => void;
 }
@@ -161,7 +160,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
 
     if (justOpened || targetChanged) {
       const initial = propCurveData ?? initialCurveData ?? createDefaultBreathCurveData();
-      setCurveData(JSON.parse(JSON.stringify(initial)));
+      setCurveData(structuredClone(initial));
       setSelectedPointId(null);
       setDraggingPointId(null);
       setDraggingTensionIdx(null);
@@ -176,24 +175,6 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
     prevIsOpenRef.current = isOpen;
     prevTargetLabelRef.current = targetLabel;
   }, [isOpen, targetLabel, propCurveData, initialCurveData, currentStage]);
-
-  // Keyboard shortcut: Delete or Backspace to remove selected point
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return;
-      if (e.target instanceof Element && (
-        e.target.closest('input, textarea, select, [contenteditable="true"]') ||
-        !dialogRef.current?.contains(e.target)
-      )) return;
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedPointId) {
-        e.preventDefault();
-        handleDeleteSelectedPoint();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, selectedPointId, activeStage, curveData, dialogRef]);
 
   // Current stage curve
   const currentStageCurve: SingleStageCurve = useMemo(() => {
@@ -270,6 +251,29 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
     setSelectedPointId(null);
     setDragTooltip(null);
   }, [selectedPointId, sortedPoints, updateCurrentStagePoints]);
+
+  // Keyboard shortcut: Delete or Backspace to remove selected point.
+  // Handler goes through a ref so the window listener subscribes once per open,
+  // not on every drag update of curveData.
+  const handleDeleteRef = useRef(handleDeleteSelectedPoint);
+  handleDeleteRef.current = handleDeleteSelectedPoint;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (e.target instanceof Element && (
+        e.target.closest('input, textarea, select, [contenteditable="true"]') ||
+        !dialogRef.current?.contains(e.target)
+      )) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedPointId) {
+        e.preventDefault();
+        handleDeleteRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, selectedPointId, dialogRef]);
 
   // Add new control point on double-click
   const handleSvgDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -433,7 +437,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
     );
     if (p) {
       setSelectedPresetId(p.id);
-      const cloned: FullBreathCurveData = JSON.parse(JSON.stringify(p.curveData));
+      const cloned: FullBreathCurveData = structuredClone(p.curveData);
       setCurveData(cloned);
       onChange?.(cloned);
       setActionNotice(`已载入预设: ${p.name}`);

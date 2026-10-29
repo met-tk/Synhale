@@ -123,12 +123,11 @@ export interface SynhaleStoragePayload {
 }
 
 export const STORAGE_KEY_CONFIG = 'synhale_config';
-export const STORAGE_KEY_CUSTOM_RHYTHM = 'synhale_custom_rhythm';
 
 /**
  * Validates and repairs arbitrary input into a safe, bounded BreathRhythmConfig
  */
-export function validateAndRepairRhythm(raw: any): BreathRhythmConfig & { id?: string; name?: string } {
+export function validateAndRepairRhythm(raw: unknown): BreathRhythmConfig & { id?: string; name?: string } {
   const fallback = FACTORY_RHYTHMS.box;
   if (!isRecord(raw)) {
     return { ...fallback };
@@ -203,18 +202,6 @@ export function loadBreathConfig(): SynhaleStoragePayload {
 }
 
 /**
- * Safely saves a custom rhythm to LocalStorage
- */
-export function saveCustomRhythm(rhythm: BreathRhythmConfig): boolean {
-  return writeStoredJson(STORAGE_KEY_CUSTOM_RHYTHM, validateAndRepairRhythm(rhythm));
-}
-
-/** Safely loads custom rhythm with fallback. */
-export function loadCustomRhythm(): BreathRhythmConfig & { id?: string; name?: string } {
-  return validateAndRepairRhythm(readStoredJson(STORAGE_KEY_CUSTOM_RHYTHM));
-}
-
-/**
  * Resolves rhythm preset by id or alias (supporting both factory and user-defined rhythms)
  */
 export function getRhythmPreset(keyOrId: string): FactoryRhythm | UserRhythmConfig {
@@ -253,9 +240,11 @@ export const STORAGE_KEY_USER_RHYTHMS = 'synhale_user_rhythms_v1';
 export function getUserRhythms(): UserRhythmConfig[] {
   try {
     const parsed = readStoredJson(STORAGE_KEY_USER_RHYTHMS);
-    if (!Array.isArray(parsed) || parsed.length > 100) return [];
+    // Over-limit data truncates to the newest entries instead of being discarded.
+    if (!Array.isArray(parsed)) return [];
+    const bounded = parsed.slice(0, 100);
     const results: UserRhythmConfig[] = [];
-    for (const [index, item] of parsed.entries()) {
+    for (const [index, item] of bounded.entries()) {
       if (!isRecord(item)) continue;
       const repaired = validateAndRepairRhythm(item);
       const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `user-rhythm-recovered-${index}`;

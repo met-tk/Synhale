@@ -4,7 +4,6 @@ import type { IndicatorPrecision } from '../../../visuals/indicatorConfig';
 
 export interface CenterBreathIndicatorProps {
   stage?: BreathStage;
-  stageProgress?: number;      // 0..1
   remainingSeconds: number;    // seconds left in current stage
   breathMacro: number;         // 0..1 continuous breath expansion depth
   isPlaying: boolean;

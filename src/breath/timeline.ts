@@ -70,7 +70,13 @@ export function evaluateAutomationMap(
   if (!Array.isArray(configs)) return result;
 
   for (const config of configs) {
-    if (config && config.targetParam) {
+    if (
+      config &&
+      config.targetParam &&
+      config.targetParam !== '__proto__' &&
+      config.targetParam !== 'constructor' &&
+      config.targetParam !== 'prototype'
+    ) {
       result[config.targetParam] = evaluateParameterAutomation(config, stage, stageProgress);
     }
   }

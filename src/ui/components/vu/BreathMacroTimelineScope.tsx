@@ -95,36 +95,39 @@ export const BreathMacroTimelineScope: React.FC<BreathMacroTimelineScopeProps> =
   const x4 = padX + graphW;
 
   // Continuous Stage Env Path based on custom curveData or selected curve interpolation mode
-  let pathD = '';
-  if (curveData) {
-    const points: string[] = [];
-    const stages: BreathStage[] = ['inhale', 'holdIn', 'exhale', 'holdOut'];
-    stages.forEach((stg, stgIdx) => {
-      const segX0 = padX + stgIdx * stepW;
-      for (let s = 0; s <= 16; s++) {
-        const u = s / 16;
-        const x = segX0 + u * stepW;
-        const val = evaluateFullBreathCurve(curveData, stg, u);
-        const y = getY(val);
-        points.push(`${points.length === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`);
-      }
-    });
-    pathD = points.join(' ');
-  } else if (curveMode === 'smooth') {
-    pathD =
-      `M ${x0} ${yHoldOut} ` +
-      `C ${x0 + stepW * 0.45} ${yHoldOut}, ${x0 + stepW * 0.55} ${yIn}, ${x1} ${yIn} ` +
-      `C ${x1 + stepW * 0.45} ${yIn}, ${x1 + stepW * 0.55} ${yHoldIn}, ${x2} ${yHoldIn} ` +
-      `C ${x2 + stepW * 0.45} ${yHoldIn}, ${x2 + stepW * 0.55} ${yEx}, ${x3} ${yEx} ` +
-      `C ${x3 + stepW * 0.45} ${yEx}, ${x3 + stepW * 0.55} ${yHoldOut}, ${x4} ${yHoldOut}`;
-  } else if (curveMode === 'linear') {
-    pathD = `M ${x0} ${yHoldOut} L ${x1} ${yIn} L ${x2} ${yHoldIn} L ${x3} ${yEx} L ${x4} ${yHoldOut}`;
-  } else {
-    // step mode
-    pathD = `M ${x0} ${yIn} L ${x1} ${yIn} L ${x1} ${yHoldIn} L ${x2} ${yHoldIn} L ${x2} ${yEx} L ${x3} ${yEx} L ${x3} ${yHoldOut} L ${x4} ${yHoldOut}`;
-  }
-
-  const areaD = `${pathD} L ${x4} ${height} L ${x0} ${height} Z`;
+  // useMemo: the 68-sample path only depends on curve shape, not the per-tick playhead
+  const { pathD, areaD } = React.useMemo(() => {
+    let path = '';
+    if (curveData) {
+      const points: string[] = [];
+      const stages: BreathStage[] = ['inhale', 'holdIn', 'exhale', 'holdOut'];
+      stages.forEach((stg, stgIdx) => {
+        const segX0 = padX + stgIdx * stepW;
+        for (let s = 0; s <= 16; s++) {
+          const u = s / 16;
+          const x = segX0 + u * stepW;
+          const val = evaluateFullBreathCurve(curveData, stg, u);
+          const y = getY(val);
+          points.push(`${points.length === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`);
+        }
+      });
+      path = points.join(' ');
+    } else if (curveMode === 'smooth') {
+      path =
+        `M ${x0} ${yHoldOut} ` +
+        `C ${x0 + stepW * 0.45} ${yHoldOut}, ${x0 + stepW * 0.55} ${yIn}, ${x1} ${yIn} ` +
+        `C ${x1 + stepW * 0.45} ${yIn}, ${x1 + stepW * 0.55} ${yHoldIn}, ${x2} ${yHoldIn} ` +
+        `C ${x2 + stepW * 0.45} ${yHoldIn}, ${x2 + stepW * 0.55} ${yEx}, ${x3} ${yEx} ` +
+        `C ${x3 + stepW * 0.45} ${yEx}, ${x3 + stepW * 0.55} ${yHoldOut}, ${x4} ${yHoldOut}`;
+    } else if (curveMode === 'linear') {
+      path = `M ${x0} ${yHoldOut} L ${x1} ${yIn} L ${x2} ${yHoldIn} L ${x3} ${yEx} L ${x4} ${yHoldOut}`;
+    } else {
+      // step mode
+      path = `M ${x0} ${yIn} L ${x1} ${yIn} L ${x1} ${yHoldIn} L ${x2} ${yHoldIn} L ${x2} ${yEx} L ${x3} ${yEx} L ${x3} ${yHoldOut} L ${x4} ${yHoldOut}`;
+    }
+    return { pathD: path, areaD: `${path} L ${x4} ${height} L ${x0} ${height} Z` };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [curveData, curveMode, mults.inhale, mults.holdIn, mults.exhale, mults.holdOut]);
 
   // Real-time laser playhead position faithfully aligned with curve trajectory
   const prevTarget =

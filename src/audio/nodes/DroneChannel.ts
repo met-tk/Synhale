@@ -32,6 +32,7 @@ export class DroneChannel implements AudioSourceNode {
 
   private isStarted = false;
   private isDisposed = false;
+  private bypassStopTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ctx: BaseAudioContext) {
     this.ctx = ctx;
@@ -173,7 +174,8 @@ export class DroneChannel implements AudioSourceNode {
       // thread no longer evaluates them while bypassed. start() rebuilds fresh
       // OscillatorNodes when the user re-enables the module.
       if (params.bypass && this.isStarted) {
-        setTimeout(() => {
+        this.bypassStopTimer = setTimeout(() => {
+          this.bypassStopTimer = null;
           if (this.isDisposed || !this.currentParams.bypass) return;
           this.stop(this.ctx.currentTime);
         }, 8);
@@ -197,6 +199,10 @@ export class DroneChannel implements AudioSourceNode {
 
   dispose(): void {
     if (this.isDisposed) return;
+    if (this.bypassStopTimer !== null) {
+      clearTimeout(this.bypassStopTimer);
+      this.bypassStopTimer = null;
+    }
     this.stop(0);
     this.isDisposed = true;
     this.disconnect();

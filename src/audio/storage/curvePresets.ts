@@ -277,9 +277,11 @@ export const FACTORY_CURVE_PRESETS: CurvePreset[] = [
 
 export function getUserCurvePresets(): CurvePreset[] {
   const parsed = readStoredJson(USER_PRESETS_STORAGE_KEY);
-  if (!Array.isArray(parsed) || parsed.length > MAX_USER_PRESETS) return [];
+  // Over-limit data truncates to the newest entries instead of being discarded.
+  if (!Array.isArray(parsed)) return [];
+  const bounded = parsed.slice(0, MAX_USER_PRESETS);
   const ids = new Set<string>();
-  return parsed.flatMap((raw): CurvePreset[] => {
+  return bounded.flatMap((raw): CurvePreset[] => {
     if (!isRecord(raw) || typeof raw.id !== 'string' || !raw.id.trim() || !isRecord(raw.curveData)) return [];
     const id = raw.id.trim().slice(0, 64);
     if (ids.has(id)) return [];
