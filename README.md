@@ -89,12 +89,44 @@ npm run electron:dist  # 打包 Windows 安装版与便携版
 
 桌面端开发（`npm run electron:dev`）加载 `dist/` 产物，需先执行一次 `npm run build`。
 
+### Android 播放性能
+
+Android 使用 Capacitor WebView 与原生 Web Audio 节点。设备预算会将四核及以下或内存不超过 4GB 的移动设备归入低档，优先保住音频播放；不强制采样率，不改写保存的预设参数。
+
+| 策略 | 低档 | 中档 | 高档 |
+| --- | --- | --- | --- |
+| 舞台帧率 / DPR 上限 | 30fps / 1 | 60fps / 1.5 | 60fps / 2 |
+| React 呼吸状态刷新间隔 | 100ms | 50ms | 16ms |
+| 预热任务并发数 | 1 | 2 | 4 |
+| 环境声 / 粒子正向 PCM 缓存上限（每个库） | 24MiB | 48MiB | 128MiB |
+| 混响 IR 缓存上限 | 6MiB | 12MiB | 32MiB |
+| 粒子声部预算 | 12 | 24 | 32 |
+| 粒子目标发射率上限（含 Spray） | 60/秒 | 100/秒 | 保留 200Hz × 4 Spray |
+
+移动档只预热当前选中声景、粒子采样与噪声，其余按需加载；长录音的响度处理分块让出主线程。缓存淘汰不会断开正在播放的音频，但下次选择已淘汰的录音需要重新解码。上述缓存上限不包含当前播放、反向副本及用户导入音频所持有的缓冲。
+
+粒子调度将预排和释音节点一并计入硬上限（声部预算 + 4 个短释音余量），负载过高时丢弃超额粒子，不补发过期粒子。低档增加预排窗口至 200ms，并请求 `playback` 音频延迟以换取缓冲余量；因此高密度粒子音色会变稀疏，实时参数响应可能稍慢。循环录音首尾各加 5ms 防咔嗒淡变，主体内容保持不变。
+
+安卓容器的呼吸调制时钟不依赖动画帧；切换阶段与播放状态立即通知界面。应用退到后台仍按原行为暂停，不提供锁屏后台播放。
+
+项目已配备本地 Android SDK 与 Gradle 缓存时，可在 PowerShell 构建测试包，无需全局安装依赖：
+
+```powershell
+npm run build
+.\node_modules\.bin\cap.cmd sync android
+$env:ANDROID_HOME = Join-Path (Get-Location) 'tools\android-sdk'
+$env:GRADLE_USER_HOME = Join-Path (Get-Location) 'tools\gradle-home'
+.\android\gradlew.bat -p .\android assembleDebug --offline --no-daemon --console plain
+```
+
+输出为 `android\app\build\outputs\apk\debug\app-debug.apk`。性能验收仍需在受影响真机的 Release 包上进行：连续播放至少 20 分钟，覆盖高密度粒子、长混响、反复切换声景、打开/关闭调制台和前后台切换，记录设备型号、Android/WebView 版本及发生异常的音色。不应以 Mock 测试通过或模拟器帧率代替听感与音频欠载验证。
+
 ## 技术架构
 
 - 纯原生 Web Audio API 构建 DSP 全链路，不依赖第三方音频黑盒
 - React 19 + TypeScript + Vite 6 + Tailwind CSS
 - Electron 44 桌面运行时，electron-builder 出包
-- 工程质量：147 套测试 / 1179 个用例 100% 通过，参数安全加固与存储校验全覆盖
+- 工程质量：覆盖音频调度、移动性能预算、参数安全与存储校验的自动化回归测试
 
 ---
 

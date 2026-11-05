@@ -39,7 +39,7 @@ import { GranularChannel, type ParticleVisualGrain } from './nodes/GranularChann
 import { OscBChannel } from './nodes/OscBChannel';
 import { DroneChannel } from './nodes/DroneChannel';
 import { AmbientChannel } from './nodes/AmbientChannel';
-import { prewarmAllAmbientBuffers } from './nodes/AmbientSoundscapeLibrary';
+import { getPerformanceBudget } from '../performance/budget';
 import { GainModule } from './nodes/GainModule';
 import { MultimodeFilter } from './nodes/MultimodeFilter';
 import { DriveModule } from './nodes/DriveModule';
@@ -337,7 +337,10 @@ export class AudioEngine implements AudioEngineApi {
         console.warn('AudioEngine.init: Web Audio API is not supported in this environment');
         return;
       }
-      this.ctx = new AudioCtxConstructor();
+      const budget = getPerformanceBudget();
+      this.ctx = new AudioCtxConstructor({
+        latencyHint: budget.tier === 'low' ? 'playback' : budget.isNative || budget.isTouch ? 'balanced' : 'interactive'
+      });
     }
 
     const ctx = this.ctx;
@@ -523,9 +526,6 @@ export class AudioEngine implements AudioEngineApi {
     this.drone.start(0);
     this.ambient.start(0);
     this.dualLfo.start(0);
-
-    // Prewarm the primary ambient soundscapes; other samples load on demand.
-    prewarmAllAmbientBuffers(ctx);
 
     this.isInitialized = true;
     this.isPaused = options.muted === true;

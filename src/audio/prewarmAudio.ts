@@ -6,9 +6,9 @@
  * any decoding-induced main-thread jank (a known cause of audio glitches on Android WebView).
  *
  * Strategy:
- *  - Load the 6 primary Ambient soundscapes used by the default preset
- *  - Load all stock Granular samples (small one-shots)
- *  - Load the 4 noise floor buffers (pink/white/brown/violet)
+ *  - Mobile tiers warm only the selected playback path
+ *  - High tier additionally warms primary ambient, stock grains and noise
+ *  - Bound concurrent decodes to the device budget
  *  - Report aggregate progress (0..1) so the UI can render a deterministic loading bar
  *  - Never reject: individual failures are tolerated (the lazy fallback path still works)
  */
@@ -17,6 +17,7 @@ import { loadRealAmbientAudioBuffer } from './nodes/AmbientSoundscapeLibrary';
 import { loadGranularSampleBuffer, GRANULAR_SAMPLE_PRESETS } from './nodes/GranularSampleLibrary';
 import { loadRealNoiseBuffer } from './dsp/pinkNoise';
 import { getPerformanceBudget } from '../performance/budget';
+import type { ChannelStripParams } from '../types/audio';
 
 export interface PrewarmProgress {
   /** 0..1 overall progress */
@@ -41,13 +42,6 @@ const PRIMARY_AMBIENT_IDS = [
 const NOISE_TYPES = ['pink', 'white', 'brown', 'violet'] as const;
 
 /**
- * 低配设备(典型: 中低端 Android WebView)的精简预热集。
- * 全量预热会把所有样本解码为 PCM(体积约为 MP3 的 ~10 倍),在低内存设备上
- * 触发 GC 卡顿甚至 OOM。低端档位只预热默认播放路径,其余走惰性加载。
- */
-const LOW_TIER_GRANULAR_IDS = ['tibetanChimes', 'oceanTide', 'crystalHarp'] as const;
-
-/**
  * Eagerly preloads every sample the default playback path might touch.
  * Resolves when all buffers are in cache (or have permanently failed).
  *
@@ -56,14 +50,19 @@ const LOW_TIER_GRANULAR_IDS = ['tibetanChimes', 'oceanTide', 'crystalHarp'] as c
  */
 export async function prewarmAllAudioSamples(
   ctx: BaseAudioContext,
-  onProgress?: (p: PrewarmProgress) => void
+  onProgress?: (p: PrewarmProgress) => void,
+  channelStrip?: ChannelStripParams
 ): Promise<void> {
   // 低端设备只预热默认播放路径,其余样本首次使用时惰性解码
   const budget = getPerformanceBudget();
-  const granularIds = budget.tier === 'low'
-    ? LOW_TIER_GRANULAR_IDS.filter(id => id in GRANULAR_SAMPLE_PRESETS)
-    : Object.keys(GRANULAR_SAMPLE_PRESETS);
-  const total = PRIMARY_AMBIENT_IDS.length + granularIds.length + NOISE_TYPES.length;
+  const granularIds = budget.tier === 'high'
+    ? Object.keys(GRANULAR_SAMPLE_PRESETS).filter(id => GRANULAR_SAMPLE_PRESETS[id].url)
+    : [channelStrip?.granular?.sampleId ?? 'tibetanChimes'];
+  const ambientIds = budget.tier === 'high'
+    ? PRIMARY_AMBIENT_IDS
+    : [channelStrip?.ambient?.sampleId ?? 'oceanTide'];
+  const noiseTypes = budget.tier === 'high' ? NOISE_TYPES : [channelStrip?.oscB.noiseType ?? 'pink'] as const;
+  const total = ambientIds.length + granularIds.length + noiseTypes.length;
   let completed = 0;
 
   const report = (label: string) => {
@@ -79,37 +78,44 @@ export async function prewarmAllAudioSamples(
     report(label);
     try {
       await task();
-    } catch {
-      // Individual load failure is non-fatal — lazy fallback covers it at first use
+    } catch (error) {
+      console.warn(`Audio prewarm failed: ${label}`, error);
     } finally {
       completed++;
       report(label);
     }
   };
 
-  // Kick off in parallel; decoding is async and not bound by network on Capacitor.
-  const jobs: Promise<void>[] = [];
+  const jobs: Array<() => Promise<void>> = [];
 
-  for (const id of PRIMARY_AMBIENT_IDS) {
-    jobs.push(runOne(`ambient:${id}`, async () => {
+  for (const id of ambientIds) {
+    jobs.push(() => runOne(`ambient:${id}`, async () => {
       await loadRealAmbientAudioBuffer(ctx, id);
     }));
   }
 
   for (const id of granularIds) {
-    jobs.push(runOne(`granular:${id}`, async () => {
+    jobs.push(() => runOne(`granular:${id}`, async () => {
       await loadGranularSampleBuffer(ctx, id);
     }));
   }
 
-  for (const t of NOISE_TYPES) {
-    jobs.push(runOne(`noise:${t}`, async () => {
+  for (const t of noiseTypes) {
+    jobs.push(() => runOne(`noise:${t}`, async () => {
       await loadRealNoiseBuffer(ctx, t);
     }));
   }
 
-  await Promise.all(jobs);
+  let nextJob = 0;
+  await Promise.all(Array.from({ length: Math.min(budget.sampleLoadConcurrency, jobs.length) }, async () => {
+    while (nextJob < jobs.length) {
+      if (ctx.state === 'closed') return;
+      const job = jobs[nextJob++];
+      await job();
+    }
+  }));
 
+  if (ctx.state === 'closed') return;
   onProgress?.({
     progress: 1,
     completed: total,

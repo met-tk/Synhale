@@ -7,6 +7,7 @@ import type {
 } from '../types';
 import { BreathStateMachine } from './stateMachine';
 import { FACTORY_AUTOMATIONS, loadBreathConfig, FACTORY_RHYTHMS, validateAndRepairAutomations } from './storage';
+import { getPerformanceBudget } from '../performance/budget';
 
 export type BreathTickSubscriber = (snapshot: BreathClockSnapshot) => void;
 export type StageChangeSubscriber = (
@@ -212,7 +213,8 @@ export class BreathEngine implements BreathEngineApi {
     this.stopLoop();
     const generation = this.loopGeneration;
 
-    if (typeof requestAnimationFrame !== 'undefined') {
+    const budget = getPerformanceBudget();
+    if (!budget.isNative && budget.tier !== 'low' && typeof requestAnimationFrame !== 'undefined') {
       const loop = () => {
         if (!this.stateMachine.getIsPlaying() || this.isDisposed || generation !== this.loopGeneration) {
           return;
@@ -225,7 +227,7 @@ export class BreathEngine implements BreathEngineApi {
       };
       this.animationFrameId = requestAnimationFrame(loop);
     } else {
-      // Fallback for Node / headless Vitest environments (~60fps, 16ms)
+      // Mobile audio timing must not depend on visual frame delivery.
       this.intervalTimerId = setInterval(() => {
         if (!this.stateMachine.getIsPlaying() || this.isDisposed) {
           this.stopLoop();
@@ -233,7 +235,7 @@ export class BreathEngine implements BreathEngineApi {
         }
         const snapshot = this.stateMachine.tick();
         this.checkTransitionsAndNotify(snapshot);
-      }, 16);
+      }, budget.modulationThrottleMs);
     }
   }
 

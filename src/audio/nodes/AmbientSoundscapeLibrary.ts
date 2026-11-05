@@ -24,6 +24,9 @@
  */
 
 import { AmbientSoundscapeId } from '../../types/audio';
+import { getPerformanceBudget } from '../../performance/budget';
+import { AudioBufferCache } from '../dsp/audioBufferCache';
+import { fadeLoopBoundary } from '../dsp/loopBoundary';
 
 export interface AmbientSoundscapeMetadata {
   id: AmbientSoundscapeId;
@@ -1070,8 +1073,9 @@ export const LEGACY_AMBIENT_MAP: Record<string, AmbientSoundscapeId> = {
  * - realAudioBufferCache: authentic decoded field recordings
  * - inFlightLoads: deduplicates active concurrent fetch/decode requests
  */
-const realAudioBufferCache = new Map<string, AudioBuffer>();
+const realAudioBufferCache = new AudioBufferCache(() => getPerformanceBudget().sampleCacheBytes);
 const inFlightLoads = new Map<string, Promise<AudioBuffer | null>>();
+let cacheGeneration = 0;
 
 /**
  * Releases all cached ambient soundscape AudioBuffers and pending decode promises.
@@ -1079,6 +1083,7 @@ const inFlightLoads = new Map<string, Promise<AudioBuffer | null>>();
  * engine recreations (each new AudioContext may key on a different sampleRate).
  */
 export function clearAmbientSoundscapeCache(): void {
+  cacheGeneration++;
   realAudioBufferCache.clear();
   inFlightLoads.clear();
 }
@@ -1143,11 +1148,11 @@ export function trimCodecPaddingFromBuffer(buffer: AudioBuffer): void {
  * Calibrates true RMS to target -16..-20 dBFS level and applies soft-knee tanh limiting
  * to prevent digital clipping while ensuring all soundscapes match in apparent loudness.
  */
-export function equalizeBufferLoudness(
+export async function equalizeBufferLoudness(
   buffer: AudioBuffer,
   targetRms = 0.16,
   maxPeak = 0.90
-): void {
+): Promise<void> {
   const numChannels = buffer.numberOfChannels;
   if (numChannels === 0) return;
   const channels: Float32Array[] = [];
@@ -1160,13 +1165,18 @@ export function equalizeBufferLoudness(
   // 1. Calculate true combined RMS energy across all channels
   // Optimization: use stride for long recordings (>10s) to keep CPU non-blocking
   const stride = len > 44100 * 10 ? 4 : 1;
+  const chunkSize = getPerformanceBudget().tier === 'high' ? len : 32768;
   let sumSq = 0;
   let sampleCount = 0;
   for (let c = 0; c < numChannels; c++) {
     const data = channels[c];
-    for (let i = 0; i < len; i += stride) {
-      sumSq += data[i] * data[i];
-      sampleCount++;
+    for (let offset = 0; offset < len; offset += chunkSize) {
+      const end = Math.min(len, offset + chunkSize);
+      for (let i = offset; i < end; i += stride) {
+        sumSq += data[i] * data[i];
+        sampleCount++;
+      }
+      if (end < len) await new Promise<void>(resolve => setTimeout(resolve, 0));
     }
   }
   const currentRms = Math.sqrt(sumSq / Math.max(1, sampleCount));
@@ -1180,10 +1190,15 @@ export function equalizeBufferLoudness(
   // Guarantees absolute peak capping below maxPeak while accurately achieving uniform RMS
   for (let c = 0; c < numChannels; c++) {
     const data = channels[c];
-    for (let i = 0; i < len; i++) {
-      const v = data[i] * scale;
-      data[i] = (v / Math.sqrt(1.0 + v * v * 0.9)) * maxPeak;
+    for (let offset = 0; offset < len; offset += chunkSize) {
+      const end = Math.min(len, offset + chunkSize);
+      for (let i = offset; i < end; i++) {
+        const v = data[i] * scale;
+        data[i] = (v / Math.sqrt(1.0 + v * v * 0.9)) * maxPeak;
+      }
+      if (end < len) await new Promise<void>(resolve => setTimeout(resolve, 0));
     }
+    fadeLoopBoundary(data, buffer.sampleRate);
   }
 }
 
@@ -1213,6 +1228,7 @@ export async function loadRealAmbientAudioBuffer(
   }
 
   const audioUrl = meta.audioUrl;
+  const generation = cacheGeneration;
   const loadPromise = (async (): Promise<AudioBuffer | null> => {
     try {
       const rawPath = audioUrl.startsWith('/') || audioUrl.startsWith('./')
@@ -1222,14 +1238,15 @@ export async function loadRealAmbientAudioBuffer(
       if (!resp.ok) return null;
       const arrayBuffer = await resp.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arrayBuffer);
+      if (generation !== cacheGeneration) return null;
       trimCodecPaddingFromBuffer(decoded);
-      equalizeBufferLoudness(decoded);
-      realAudioBufferCache.set(cacheKey, decoded);
+      await equalizeBufferLoudness(decoded);
+      if (generation === cacheGeneration) realAudioBufferCache.set(cacheKey, decoded);
       return decoded;
     } catch {
       return null;
     } finally {
-      inFlightLoads.delete(cacheKey);
+      if (generation === cacheGeneration) inFlightLoads.delete(cacheKey);
     }
   })();
 
@@ -1257,7 +1274,7 @@ export function getAmbientSoundscapeBuffer(
   loadRealAmbientAudioBuffer(ctx, resolvedId);
 
   // Return clean silent buffer until real recording is decoded
-  const silent = ctx.createBuffer(2, Math.max(128, Math.floor((ctx.sampleRate || 44100) * 4.0)), ctx.sampleRate || 44100);
+  const silent = ctx.createBuffer(2, 128, ctx.sampleRate || 44100);
   return silent;
 }
 

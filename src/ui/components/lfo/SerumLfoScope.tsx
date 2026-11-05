@@ -85,8 +85,8 @@ export const SerumLfoScope: React.FC<SerumLfoScopeProps> = ({
     const frameGate = createBudgetFrameGate();
     const tick = (now: number) => {
       const dt = (now - lastT) / 1000;
-      lastT = now;
       if (frameGate(now)) {
+        lastT = now;
         setPlayheadPhase(prev => (prev + dt * rate) % 1.0);
       }
       animId = requestAnimationFrame(tick);

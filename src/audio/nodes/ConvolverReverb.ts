@@ -13,6 +13,7 @@ import { EffectsChainParams, AudioEffectNode } from '../../types/audio';
 import { computeEqualPowerMix, generateSyntheticImpulseResponse } from '../dsp/syntheticReverb';
 import { sanitizeParameterPatch } from '../dsp/parameterSafety';
 import { getPerformanceBudget } from '../../performance/budget';
+import { AudioBufferCache } from '../dsp/audioBufferCache';
 
 export class ConvolverReverb implements AudioEffectNode {
   public readonly id: string;
@@ -51,8 +52,7 @@ export class ConvolverReverb implements AudioEffectNode {
    * Shared across all ConvolverReverb instances for the same AudioContext sample rate.
    * Bounded to a small LRU set to avoid unbounded memory growth on long sessions.
    */
-  private static irCache = new Map<string, AudioBuffer>();
-  private static readonly IR_CACHE_MAX = 24;
+  private static irCache = new AudioBufferCache(() => getPerformanceBudget().sampleCacheBytes / 4);
   private lastIrKey = '';
 
   constructor(ctx: BaseAudioContext, id = 'reverb') {
@@ -120,17 +120,6 @@ export class ConvolverReverb implements AudioEffectNode {
           this.currentParams.decayTime,
           this.currentParams.damping
         );
-        // Simple LRU: evict oldest entry when over capacity
-        if (ConvolverReverb.irCache.size >= ConvolverReverb.IR_CACHE_MAX) {
-          const firstKey = ConvolverReverb.irCache.keys().next().value;
-          if (firstKey !== undefined) {
-            ConvolverReverb.irCache.delete(firstKey);
-          }
-        }
-        ConvolverReverb.irCache.set(key, buffer);
-      } else {
-        // Refresh LRU position
-        ConvolverReverb.irCache.delete(key);
         ConvolverReverb.irCache.set(key, buffer);
       }
 

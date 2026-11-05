@@ -24,6 +24,7 @@ import {
   DEFAULT_PARTICLE_PARAMS
 } from '../../types/audio';
 import { WAVETABLE_DEFINITIONS } from '../dsp/wavetableData';
+import { getPerformanceBudget } from '../../performance/budget';
 import { sanitizeParameterPatch } from '../dsp/parameterSafety';
 import { getRandomScaleNote, getScaleFrequency, SCALES } from '../dsp/scaleQuantizer';
 import {
@@ -42,7 +43,9 @@ interface ActiveParticleVoice {
   bufferSource?: AudioBufferSourceNode;
   vcaGain: GainNode;
   panner: StereoPannerNode;
+  startTime: number;
   stopTime: number;
+  stealing?: boolean;
 }
 
 export interface ParticleVisualGrain {
@@ -223,7 +226,8 @@ export class GranularChannel implements AudioSourceNode {
       if (this.currentParams.bypass) {
         this.activeOutGain.gain.setTargetAtTime(0.0, now, 0.005);
         this.stopParticleScheduler();
-        this.purgeActiveVoices();
+        for (const voice of this.activeVoices) this.stealVoice(voice, now);
+        this.visualGrains = [];
       } else {
         this.activeOutGain.gain.setTargetAtTime(1.0, now, 0.005);
         if (this.isStarted) {
@@ -287,7 +291,7 @@ export class GranularChannel implements AudioSourceNode {
   // 启动 40ms 超前调度定时器，驱动粒子发射与时序生成
   private startParticleScheduler(): void {
     if (this.particleTimer !== null || this.isDisposed || this.isPurged || !this.isStarted) return;
-    this.nextParticleTime = this.ctx.currentTime + 0.01;
+    this.nextParticleTime = Math.max(this.nextParticleTime, this.ctx.currentTime + 0.01);
     this.scheduleParticles(); // 立刻执行首次调度，消除 40ms 初始启动延迟
 
     this.particleTimer = setInterval(() => {
@@ -307,7 +311,8 @@ export class GranularChannel implements AudioSourceNode {
   private scheduleParticles(): void {
     if (this.isDisposed || this.isPurged || !this.isStarted || this.currentParams.bypass) return;
 
-    const lookAhead = 0.12; // 120ms lookahead
+    const budget = getPerformanceBudget();
+    const lookAhead = budget.grainLookAheadSeconds;
     const particleCfg: ParticleParams = {
       ...DEFAULT_PARTICLE_PARAMS,
       ...this.currentParams
@@ -331,12 +336,18 @@ export class GranularChannel implements AudioSourceNode {
         effectiveRate = Math.max(0.05, Math.min(200.0, density / duration));
       }
     }
+    const spray = Math.max(1, Math.min(4, Math.round(particleCfg.spray ?? 1)));
+    effectiveRate = Math.min(effectiveRate, budget.maxGrainsPerSecond / spray);
     const interval = 1.0 / effectiveRate;
 
     const now = this.ctx.currentTime;
     const duration = Math.max(0.01, particleCfg.duration ?? 0.245);
     const calculatedDensity = Math.round(effectiveRate * duration);
-    const maxDensity = Math.max(1, Math.min(32, Math.max(particleCfg.density ?? 6, calculatedDensity)));
+    const maxDensity = Math.max(1, Math.min(budget.maxGrainVoices, Math.max(particleCfg.density ?? 6, calculatedDensity)));
+
+    for (const voice of this.activeVoices) {
+      if (voice.stopTime <= now) this.releaseVoice(voice);
+    }
 
     // Dynamic bus headroom balancing with calibrated non-coherent power compensation
     const busGain = Math.min(1.0, 2.2 / Math.sqrt(Math.max(1, maxDensity)));
@@ -344,7 +355,7 @@ export class GranularChannel implements AudioSourceNode {
 
     // Background tab wake-up catch-up storm guard: prevent burst allocations when returning from background
     if (this.nextParticleTime < now) {
-      this.nextParticleTime = now;
+      this.nextParticleTime = now + 0.01;
     }
 
     let cycleCount = 0;
@@ -357,36 +368,28 @@ export class GranularChannel implements AudioSourceNode {
       const isStale = triggerTime < now - interval;
       const prob = particleCfg.probability ?? 0.85;
       if (!isStale && Math.random() <= prob) {
-        const spray = Math.max(1, Math.min(4, Math.round(particleCfg.spray ?? 1)));
         for (let s = 0; s < spray; s++) {
-          if (this.activeVoices.size >= maxDensity) {
-            const oldestVoice = this.activeVoices.values().next().value;
-            if (oldestVoice) {
-              this.stealVoice(oldestVoice, triggerTime);
+          const burstOffset = s === 0 ? 0 : Math.random() * 0.015;
+          const startTime = triggerTime + burstOffset;
+          let overlapping = 0;
+          let oldestVoice: ActiveParticleVoice | undefined;
+          for (const voice of this.activeVoices) {
+            if (!voice.stealing && voice.startTime <= startTime && voice.stopTime > startTime) {
+              overlapping++;
+              oldestVoice ??= voice;
             }
           }
-          const burstOffset = s === 0 ? 0 : Math.random() * 0.015;
-          this.triggerParticleVoice(triggerTime + burstOffset, particleCfg);
+          // Include scheduled and fading nodes in the allocation ceiling.
+          if (this.activeVoices.size >= budget.maxGrainVoices + 4) continue;
+          if (overlapping >= maxDensity && oldestVoice) {
+            this.stealVoice(oldestVoice, startTime);
+          }
+          this.triggerParticleVoice(startTime, particleCfg);
         }
       }
       // Timing jitter: randomized humanized groove (Phase Plant TIMING knob)
       const jitterFactor = (Math.random() * 2 - 1) * (this.currentParams.timingJitter ?? 0.35);
       this.nextParticleTime += interval * Math.max(0.15, 1.0 + jitterFactor);
-    }
-
-    // Clean up finished voices
-    for (const voice of this.activeVoices) {
-      if (voice.stopTime < now) {
-        try {
-          voice.osc?.disconnect();
-          voice.bufferSource?.disconnect();
-          voice.vcaGain.disconnect();
-          voice.panner.disconnect();
-        } catch {
-          // Safeguard disconnect
-        }
-        this.activeVoices.delete(voice);
-      }
     }
 
     // Clean up visual grains snapshot
@@ -395,12 +398,17 @@ export class GranularChannel implements AudioSourceNode {
 
   // 语音抢占算法：对超出并发上限的最老粒子执行 6ms 线性无缝微淡出至 0.0，彻底消除截断爆音 (D01)
   private stealVoice(voice: ActiveParticleVoice, stealTime: number): void {
+    if (voice.stealing) return;
     try {
       const now = this.ctx.currentTime;
       const effectiveStealTime = Math.max(now, stealTime);
       const fadeDuration = 0.006; // 6ms clean anti-pop micro-ramp
-      voice.vcaGain.gain.cancelScheduledValues(effectiveStealTime);
-      voice.vcaGain.gain.setValueAtTime(Math.max(0.0001, voice.vcaGain.gain.value), effectiveStealTime);
+      if (effectiveStealTime < voice.startTime) {
+        voice.vcaGain.gain.cancelScheduledValues(effectiveStealTime);
+        voice.vcaGain.gain.setValueAtTime(0.0, effectiveStealTime);
+      } else {
+        voice.vcaGain.gain.cancelAndHoldAtTime(effectiveStealTime);
+      }
       voice.vcaGain.gain.linearRampToValueAtTime(0.0, effectiveStealTime + fadeDuration);
       const hardStopTime = effectiveStealTime + fadeDuration + 0.005;
       try {
@@ -410,9 +418,18 @@ export class GranularChannel implements AudioSourceNode {
         voice.bufferSource?.stop(hardStopTime);
       } catch {}
       voice.stopTime = hardStopTime; // 更新生命周期，交由 scheduleParticles 定时自然清理，移除宿主 setTimeout
+      voice.stealing = true;
     } catch {
       // Audio scheduling safeguard
     }
+  }
+
+  private releaseVoice(voice: ActiveParticleVoice): void {
+    voice.osc?.disconnect();
+    voice.bufferSource?.disconnect();
+    voice.vcaGain.disconnect();
+    voice.panner.disconnect();
+    this.activeVoices.delete(voice);
   }
 
   // 触发单个物理微粒：融合调式量化、双引擎采样/波表合成、包络塑形与立体声全景
@@ -420,8 +437,6 @@ export class GranularChannel implements AudioSourceNode {
     if (this.isDisposed) return;
     try {
       const ctx = this.ctx;
-      const vca = ctx.createGain();
-      const panner = ctx.createStereoPanner();
 
       // Pitch calculation (Scale Quantization + Semi + Cent + Harmonic + Shift)
       const scaleType = this.currentParams.scale ?? cfg.scale ?? 'pentatonic';
@@ -531,6 +546,16 @@ export class GranularChannel implements AudioSourceNode {
         const boundaryLimitSec = isReverse
           ? (1.0 - rangeStart) * targetBuffer.duration
           : rangeEnd * targetBuffer.duration;
+        const boundaryStartSec = isReverse
+          ? (1.0 - rangeEnd) * targetBuffer.duration
+          : rangeStart * targetBuffer.duration;
+        // Keep enough source audio for the minimum click-free envelope, even at 16x pitch.
+        const latestOffsetSec = boundaryLimitSec - 0.015 * playbackRate - 0.005;
+        if (latestOffsetSec < boundaryStartSec) return;
+        sampleOffsetSec = Math.max(boundaryStartSec, Math.min(sampleOffsetSec, latestOffsetSec));
+        sampleOffsetNorm = isReverse
+          ? 1 - sampleOffsetSec / targetBuffer.duration
+          : sampleOffsetSec / targetBuffer.duration;
         const remainingBufferSec = Math.max(0.005, boundaryLimitSec - sampleOffsetSec - 0.005);
         const maxPlayableOutputSec = remainingBufferSec / playbackRate;
 
@@ -584,6 +609,8 @@ export class GranularChannel implements AudioSourceNode {
       const envPeakEndTime = envPeakStartTime + holdTime;
       const envEndTime = envStartTime + effectiveGrainDuration;
 
+      const vca = ctx.createGain();
+      const panner = ctx.createStereoPanner();
       vca.gain.setValueAtTime(0.0, envStartTime);
       const startMicroRamp = Math.min(0.001, attackTime * 0.5);
       vca.gain.linearRampToValueAtTime(0.0001, envStartTime + startMicroRamp); // 无缝平滑起步锚点
@@ -650,10 +677,13 @@ export class GranularChannel implements AudioSourceNode {
         bufferSource: bufSourceNode,
         vcaGain: vca,
         panner,
+        startTime,
         stopTime: totalStopTime
       };
 
       this.activeVoices.add(voiceRecord);
+      const source = oscNode ?? bufSourceNode;
+      if (source) source.onended = () => this.releaseVoice(voiceRecord);
 
       // Record visual telemetry for Phase Plant Scope
       this.grainIdCounter++;

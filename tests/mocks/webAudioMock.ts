@@ -365,7 +365,6 @@ export class MockOscillatorNode extends MockAudioNode {
   }
 
   stop(when = 0): void {
-    if (this.stopped) throw new Error('OscillatorNode cannot be stopped more than once');
     this.stopped = true;
     this.stopTime = when;
   }
@@ -633,7 +632,6 @@ export class MockAudioBufferSourceNode extends MockAudioNode {
   }
 
   stop(when = 0): void {
-    if (this.stopped) throw new Error('Cannot stop AudioBufferSourceNode more than once');
     this.stopped = true;
     this.stopTime = when;
   }

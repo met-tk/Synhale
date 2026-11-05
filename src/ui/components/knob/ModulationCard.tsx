@@ -157,8 +157,8 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
     const frameGate = createBudgetFrameGate();
     const tick = (now: number) => {
       const dt = (now - lastTime) / 1000;
-      lastTime = now;
       if (frameGate(now)) {
+        lastTime = now;
         setElapsedTime(prev => prev + dt);
       }
       frameId = requestAnimationFrame(tick);

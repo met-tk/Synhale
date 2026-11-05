@@ -12,6 +12,9 @@
  * Strict industrial aesthetics: zero emoji, zero latency, 100% offline procedural resilience.
  */
 
+import { AudioBufferCache } from '../dsp/audioBufferCache';
+import { getPerformanceBudget } from '../../performance/budget';
+
 export interface GranularSamplePreset {
   id: string;
   name: string;
@@ -303,7 +306,9 @@ export function resolveSampleId(id: string): string {
 export let GRANULAR_SAMPLE_LIST: GranularSamplePreset[] = Object.values(GRANULAR_SAMPLE_PRESETS);
 
 // Cache decoded AudioBuffers per BaseAudioContext
-const sampleBufferCache = new Map<string, AudioBuffer>();
+const sampleBufferCache = new AudioBufferCache(() => getPerformanceBudget().sampleCacheBytes);
+const inFlightLoads = new Map<string, Promise<AudioBuffer | null>>();
+let cacheGeneration = 0;
 const reversedBufferCache = new WeakMap<AudioBuffer, AudioBuffer>();
 const peakCache = new Map<string, Float32Array>();
 const customBuffers = new Map<string, AudioBuffer>();
@@ -322,7 +327,9 @@ const MAX_CUSTOM_PCM_BYTES = 256 * 1024 * 1024;
  * bounded by MAX_CUSTOM_PCM_BYTES and released via removeCustomAudioSample.
  */
 export function clearGranularSampleCache(): void {
+  cacheGeneration++;
   sampleBufferCache.clear();
+  inFlightLoads.clear();
   peakCache.clear();
   // reversedBufferCache is a WeakMap and reclaims entries when the source
   // buffers are GC'd; nothing to clear manually.
@@ -452,7 +459,25 @@ export async function loadGranularSampleBuffer(
   if (sampleBufferCache.has(cacheKey)) {
     return sampleBufferCache.get(cacheKey)!;
   }
+  const pending = inFlightLoads.get(cacheKey);
+  if (pending) return pending;
+  const generation = cacheGeneration;
+  const promise = decodeGranularSampleBuffer(ctx, sampleId, resolvedId, cacheKey, generation);
+  inFlightLoads.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    if (generation === cacheGeneration) inFlightLoads.delete(cacheKey);
+  }
+}
 
+async function decodeGranularSampleBuffer(
+  ctx: BaseAudioContext,
+  sampleId: string,
+  resolvedId: string,
+  cacheKey: string,
+  generation: number
+): Promise<AudioBuffer> {
   // Check if there is an external URL to attempt fetching
   const preset = GRANULAR_SAMPLE_PRESETS[resolvedId];
   if (preset?.url && typeof fetch !== 'undefined') {
@@ -468,12 +493,13 @@ export async function loadGranularSampleBuffer(
         const arrayBuffer = await res.arrayBuffer();
         if (typeof ctx.decodeAudioData === 'function') {
           const decoded = await ctx.decodeAudioData(arrayBuffer);
-          sampleBufferCache.set(cacheKey, decoded);
-          peakCache.set(resolvedId, getSampleWaveformPeaks(decoded));
-          if (sampleId !== resolvedId) {
-            peakCache.set(sampleId, peakCache.get(resolvedId)!);
+          if (generation === cacheGeneration) {
+            sampleBufferCache.set(cacheKey, decoded);
+            peakCache.set(resolvedId, getSampleWaveformPeaks(decoded));
+            if (sampleId !== resolvedId) {
+              peakCache.set(sampleId, peakCache.get(resolvedId)!);
+            }
           }
-          getReversedAudioBuffer(ctx, decoded);
           return decoded;
         }
       }
@@ -488,12 +514,13 @@ export async function loadGranularSampleBuffer(
     Math.max(128, Math.floor((ctx.sampleRate || 44100) * (preset?.duration || 2.0))),
     ctx.sampleRate || 44100
   );
-  sampleBufferCache.set(cacheKey, silentBuffer);
-  peakCache.set(resolvedId, getSampleWaveformPeaks(silentBuffer));
-  if (sampleId !== resolvedId) {
-    peakCache.set(sampleId, peakCache.get(resolvedId)!);
+  if (generation === cacheGeneration) {
+    sampleBufferCache.set(cacheKey, silentBuffer);
+    peakCache.set(resolvedId, getSampleWaveformPeaks(silentBuffer));
+    if (sampleId !== resolvedId) {
+      peakCache.set(sampleId, peakCache.get(resolvedId)!);
+    }
   }
-  getReversedAudioBuffer(ctx, silentBuffer);
   return silentBuffer;
 }
 

@@ -562,8 +562,8 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     const frameGate = createBudgetFrameGate();
     const tick = (now: number) => {
       const dt = (now - last) / 1000;
-      last = now;
       if (frameGate(now)) {
+        last = now;
         setInternalTime(prev => prev + dt);
       }
       frameId = requestAnimationFrame(tick);

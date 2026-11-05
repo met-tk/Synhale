@@ -19,6 +19,12 @@ export interface PerformanceBudget {
   maxDpr: number;
   /** 呼吸调制下发到 AudioParam 的最小间隔 (ms) */
   modulationThrottleMs: number;
+  uiRefreshIntervalMs: number;
+  sampleLoadConcurrency: number;
+  sampleCacheBytes: number;
+  maxGrainVoices: number;
+  maxGrainsPerSecond: number;
+  grainLookAheadSeconds: number;
   /** 是否允许使用 canvas shadowBlur (Android WebView 上是昂贵的软件渲染) */
   allowShadowBlur: boolean;
   /** 是否在 bypass 时真正断开昂贵节点 (Convolver, WaveShaper) */
@@ -59,8 +65,9 @@ function estimateTier(isNative: boolean, isTouch: boolean): PerformanceTier {
   // @ts-expect-error deviceMemory 是非标准但广泛支持
   const memoryGB = navigator.deviceMemory ?? 4;
 
-  // 原生移动端且配置偏低 -> low
-  if (isNative && (cores <= 4 || memoryGB <= 3)) {
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  // Android 的八核不代表高单核性能，4GB 设备同样需要保守预算。
+  if ((isNative || isAndroid || isTouch) && (cores <= 4 || memoryGB <= 4)) {
     return 'low';
   }
 
@@ -88,6 +95,12 @@ function buildBudget(tier: PerformanceTier, isNative: boolean, isTouch: boolean)
     targetFps: tier === 'low' ? 30 : 60,
     maxDpr: tier === 'low' ? 1 : tier === 'medium' ? 1.5 : 2,
     modulationThrottleMs: tier === 'low' ? 33 : 16, // 30Hz vs 60Hz
+    uiRefreshIntervalMs: tier === 'low' ? 100 : tier === 'medium' ? 50 : 16,
+    sampleLoadConcurrency: tier === 'low' ? 1 : tier === 'medium' ? 2 : 4,
+    sampleCacheBytes: (tier === 'low' ? 24 : tier === 'medium' ? 48 : 128) * 1024 * 1024,
+    maxGrainVoices: tier === 'low' ? 12 : tier === 'medium' ? 24 : 32,
+    maxGrainsPerSecond: tier === 'low' ? 60 : tier === 'medium' ? 100 : 800,
+    grainLookAheadSeconds: tier === 'low' ? 0.2 : 0.12,
     allowShadowBlur: tier !== 'low',
     aggressiveBypassDisconnect: tier !== 'high', // 中低端更激进
   };
@@ -105,8 +118,8 @@ export function getPerformanceBudget(): PerformanceBudget {
 }
 
 /** 仅测试用:强制固定档位 (绕过 navigator 检测,保证回归基线确定性) */
-export function __forceTierForTests(tier: PerformanceTier): void {
-  cachedBudget = buildBudget(tier, false, false);
+export function __forceTierForTests(tier: PerformanceTier | null): void {
+  cachedBudget = tier === null ? null : buildBudget(tier, false, false);
 }
 
 /**
@@ -114,10 +127,16 @@ export function __forceTierForTests(tier: PerformanceTier): void {
  * 时间轴基于"上次放行帧"的时间戳,因此 dt 累计不会因跳帧而丢失。
  */
 export function createFrameGate(minIntervalMs: number): (now: number) => boolean {
-  let lastPass = 0;
+  let lastPass: number | null = null;
   return (now: number): boolean => {
-    if (now - lastPass >= minIntervalMs) {
+    if (lastPass === null) {
       lastPass = now;
+      return true;
+    }
+    const elapsed = now - lastPass;
+    if (elapsed + 0.5 >= minIntervalMs) {
+      // 保留余数，避免 60Hz 屏幕上的浮点误差将 30fps 意外降成 20fps。
+      lastPass = Math.min(now, lastPass + Math.floor((elapsed + 0.5) / minIntervalMs) * minIntervalMs);
       return true;
     }
     return false;

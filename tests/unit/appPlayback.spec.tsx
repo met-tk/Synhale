@@ -4,15 +4,25 @@ import App from '../../src/App';
 import { AudioEngine } from '../../src/audio/engine';
 import { getAllFactoryPresets } from '../../src/audio/presets/soundPresets';
 import { MockAudioContext } from '../mocks/webAudioMock';
+import { __forceTierForTests } from '../../src/performance/budget';
 
 beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal('AudioContext', MockAudioContext);
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); __forceTierForTests('high'); });
 
 describe('First playback and transport failures', () => {
+  it('updates paused rhythm changes immediately even inside the low-tier UI throttle window', () => {
+    __forceTierForTests('low');
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    render(<App />);
+    fireEvent.click(screen.getByTitle('切换呼吸节律'));
+    fireEvent.click(screen.getByText('Coherent 5.5s'));
+    expect(screen.getByRole('button', { name: '呼吸倒计时: 5.5' })).toBeInTheDocument();
+  });
+
   it('loads the sound selected before initialization into the actual engine', async () => {
     const load = vi.spyOn(AudioEngine.prototype, 'loadSoundPreset');
     const preset = getAllFactoryPresets()[1];

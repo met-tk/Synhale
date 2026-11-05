@@ -6,6 +6,8 @@
  * Includes stereo decorrelation and seamless boundary crossfading to prevent clicks when looping.
  */
 
+import { fadeLoopBoundary } from './loopBoundary';
+
 function sanitizeNoiseParams(ctx: BaseAudioContext, durationSeconds: number): { sampleRate: number; numSamples: number; safeDuration: number } {
   const sampleRate = ctx && Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
   const safeDuration = Number.isFinite(durationSeconds) && durationSeconds > 0 ? Math.min(60, durationSeconds) : 10;
@@ -25,6 +27,7 @@ function applyLoopCrossfade(data: Float32Array, sampleRate: number, safeDuration
     const tailIdx = numSamples - fadeSamples + i;
     data[i] = data[i] * gHead + data[tailIdx] * gTail;
   }
+  fadeLoopBoundary(data, sampleRate);
 }
 
 export function generatePinkNoiseBuffer(ctx: BaseAudioContext, durationSeconds = 10): AudioBuffer {
@@ -147,6 +150,7 @@ export function generateNoiseBufferByType(
 
 const realNoiseCache = new Map<string, AudioBuffer>();
 const inFlightLoads = new Map<string, Promise<AudioBuffer | null>>();
+let cacheGeneration = 0;
 
 /**
  * Releases all cached noise AudioBuffers and cancels pending decode requests.
@@ -154,6 +158,7 @@ const inFlightLoads = new Map<string, Promise<AudioBuffer | null>>();
  * engine recreations (each new AudioContext may key on a different sampleRate).
  */
 export function clearNoiseCache(): void {
+  cacheGeneration++;
   realNoiseCache.clear();
   // Pending loads will resolve into a null result; we do not abort in-flight
   // fetch/decode since the resulting buffer is simply not retained anymore.
@@ -172,6 +177,7 @@ export async function loadRealNoiseBuffer(
     return inFlightLoads.get(cacheKey)!;
   }
 
+  const generation = cacheGeneration;
   const loadPromise = (async () => {
     if (typeof fetch === 'undefined') return null;
     const url = `/audio/noise/${type}_noise.mp3`;
@@ -188,7 +194,7 @@ export async function loadRealNoiseBuffer(
           for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
             applyLoopCrossfade(decoded.getChannelData(ch), decoded.sampleRate, safeDuration);
           }
-          realNoiseCache.set(cacheKey, decoded);
+          if (generation === cacheGeneration) realNoiseCache.set(cacheKey, decoded);
           return decoded;
         }
       }
@@ -203,7 +209,6 @@ export async function loadRealNoiseBuffer(
     const result = await loadPromise;
     return result;
   } finally {
-    inFlightLoads.delete(cacheKey);
+    if (generation === cacheGeneration) inFlightLoads.delete(cacheKey);
   }
 }
-

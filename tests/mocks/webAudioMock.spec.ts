@@ -286,13 +286,30 @@ describe('Deterministic Web Audio Mock Harness', () => {
       expect(endedTriggered).toBe(true);
     });
 
-    it('throws error when starting or stopping oscillator more than once', () => {
+    it('rejects repeated starts but allows replacing a pending oscillator stop', () => {
       const osc = ctx.createOscillator();
       osc.start(0);
       expect(() => osc.start(1)).toThrow('OscillatorNode cannot be started more than once');
 
       osc.stop(2);
-      expect(() => osc.stop(3)).toThrow('OscillatorNode cannot be stopped more than once');
+      osc.stop(3);
+      expect(osc.stopTime).toBe(3);
+      osc.stop(0.5);
+      let ended = false;
+      osc.onended = () => { ended = true; };
+      ctx.advanceTime(0.6);
+      expect(ended).toBe(true);
+    });
+
+    it('allows shortening a scheduled buffer-source stop for voice stealing', () => {
+      const source = ctx.createBufferSource();
+      source.start(0);
+      source.stop(5);
+      source.stop(0.011);
+      let ended = false;
+      source.onended = () => { ended = true; };
+      ctx.advanceTime(0.02);
+      expect(ended).toBe(true);
     });
   });
 

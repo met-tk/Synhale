@@ -396,6 +396,7 @@ function SynhaleApp(): React.JSX.Element {
     canvasRendererRef.current = canvasRenderer;
 
     const unsubscribe = breathEngine.onTick((snapshot) => {
+      const previous = clockSnapshotRef.current;
       clockSnapshotRef.current = snapshot;
 
       // Broadcast breath macro to running audio engine — keep at full tick rate for audio fidelity
@@ -407,11 +408,14 @@ function SynhaleApp(): React.JSX.Element {
         );
       }
 
-      // Throttle React setState to the budget's modulation rate to avoid 60Hz full-tree
-      // reconciliation on mid/low-end devices. Audio updates above still run every tick.
+      // UI refreshes are independent of audio ticks; transport/stage changes stay immediate.
       const budget = getPerformanceBudget();
       const nowMs = performance.now();
-      if (nowMs - lastClockStatePushMsRef.current >= budget.modulationThrottleMs) {
+      if (!snapshot.isPlaying ||
+          snapshot.currentStage !== previous.currentStage ||
+          snapshot.isPlaying !== previous.isPlaying ||
+          snapshot.cycleCount !== previous.cycleCount ||
+          nowMs - lastClockStatePushMsRef.current >= budget.uiRefreshIntervalMs) {
         lastClockStatePushMsRef.current = nowMs;
         setClockSnapshot(snapshot);
       }
@@ -681,7 +685,7 @@ function SynhaleApp(): React.JSX.Element {
             try {
               await prewarmAllAudioSamples(prewarmCtx, (p) => {
                 if (mountedRef.current) setAudioPrewarmProgress(p.progress);
-              });
+              }, engine.getChannelStripParams());
             } finally {
               prewarmCompleteRef.current = true;
               if (mountedRef.current) {
