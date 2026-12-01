@@ -1,23 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Activity,
-  Sliders,
-  Power,
   Sun,
   Moon,
-  Repeat,
-  Maximize2,
-  Flame,
   Radio,
   Sparkles,
-  Volume2,
   Plus,
   X
 } from 'lucide-react';
 import {
   ChannelStripParams,
   EffectsChainParams,
-  FilterType,
   DeepPartial,
   ModulationRoute,
   BreathStage,
@@ -34,11 +26,9 @@ import {
   DEFAULT_LANE_A_ORDER,
   DEFAULT_LANE_B_ORDER,
   EffectModuleType,
-  getEffectModuleType,
   validateAddEffectToLane,
   validateMoveEffectBetweenLanes,
   generateNextEffectInstanceId,
-  getDefaultEffectParams,
   SoundSourceType,
   getSoundSourceType
 } from '../../../types';
@@ -51,15 +41,12 @@ import {
 } from '../../../audio/dsp/wavetableData';
 import { useTheme } from '../../theme';
 import { IS_TOUCH_DEVICE } from '../../hooks/touchDevice';
+import { useBackDismiss } from '../../hooks/useModalDialog';
 import { Knob, ModulationCard } from '../knob';
 import { BipolarFader } from '../fader';
 import { BreathMacroTimelineScope } from '../vu/BreathMacroTimelineScope';
 import { BottomSheetDrawer, DrawerItem } from '../drawer';
 import { getSampleDuration } from '../../../audio/nodes/GranularSampleLibrary';
-import { FilterVisualizer } from './FilterVisualizer';
-import { EqVisualizer } from './EqVisualizer';
-import { SerumLfoScope } from '../lfo/SerumLfoScope';
-import { AdsrEnvelopeVisualizer } from '../adsr/AdsrEnvelopeVisualizer';
 import { StageEnvelopeStudio } from '../mseg/StageEnvelopeStudio';
 import {
   evaluateFullBreathCurve,
@@ -72,6 +59,7 @@ import { GranularCard } from './GranularCard';
 import { OscBCard } from './OscBCard';
 import { DroneCard } from './DroneCard';
 import { AmbientCard } from './AmbientCard';
+import { EffectRackCard, fmtPercent } from './EffectRackCard';
 import { createBudgetFrameGate } from '../../../performance/budget';
 
 export const CHORD_TYPE_OPTIONS: { type: ChordType; label: string; desc: string }[] = [
@@ -109,18 +97,8 @@ export const SOUNDSCAPE_THEMES = [
   { name: '城市生活', nameEn: 'URBAN & LIVING', shortName: '城市', range: '111-120', desc: '咖啡馆、绿皮列车、地铁、摇橹轻舟、风扇与白噪音' },
 ] as const;
 
-// Module-level pure formatters: stable identities so the ~35 memoized Knob
-// instances do not re-render on every deck tick caused by inline lambdas.
-const fmtPercent = (v: number) => `${Math.round(v * 100)}%`;
-const fmtDec1 = (v: number) => v.toFixed(1);
-const fmtSeconds2 = (v: number) => `${v.toFixed(2)}s`;
-const fmtSeconds1 = (v: number) => `${v.toFixed(1)}s`;
-const fmtDbSigned = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`;
-const fmtDbSignedParens = (v: number) => (v >= 0 ? `+${v.toFixed(1)} dB` : `${v.toFixed(1)} dB`);
-const fmtHzInt = (v: number) => `${Math.round(v)} Hz`;
-const fmtHzAuto = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k Hz` : `${Math.round(v)} Hz`);
-const fmtkHz = (v: number) => `${(v / 1000).toFixed(1)}k Hz`;
-const fmtHz2 = (v: number) => `${v.toFixed(2)}Hz`;
+// Module-level pure formatters: stable identities so memoized controls
+// do not re-render when inline lambdas would allocate per frame.
 const fmtBusMix = (v: number) => {
   if (Math.abs(v - 0.5) < 0.02) return 'BAL';
   return v < 0.5 ? `A${Math.round((0.5 - v) * 200)}%` : `B${Math.round((v - 0.5) * 200)}%`;
@@ -301,7 +279,7 @@ export interface HardwareDeckProps {
   onEffectsChange?: (params: DeepPartial<EffectsChainParams>) => void;
   onModulationRouteAssign?: (knobId: string, route: ModulationRoute | null) => void;
   className?: string;
-  getVisualGrains?: () => ParticleVisualGrain[];
+  getVisualGrains?: (sourceId?: string) => ParticleVisualGrain[];
   getAudioCurrentTime?: () => number;
   effectOrder?: string[];
   onReorderEffects?: (newOrder: string[]) => void;
@@ -316,6 +294,7 @@ export interface HardwareDeckProps {
   onDragModuleChange?: (module: any) => void;
   draggingItem?: any;
   activeSources?: string[];
+  stagedEffectIds?: string[];
   onUnstageEffect?: (effectId: string, targetLane: 'laneA' | 'laneB', targetIndex?: number) => void;
 }
 
@@ -329,77 +308,14 @@ export const AVAILABLE_EFFECT_MODULES: {
   { id: 'filter', code: 'FLT', name: 'Analog Filter', cnName: '模拟滤波器', desc: '12/24dB 多模式状态变量滤波' },
   { id: 'drive', code: 'DRV', name: 'Tape Saturation', cnName: '饱和染色', desc: '温润双曲正切模拟染色失真' },
   { id: 'gain', code: 'PRE', name: 'Preamp Gain', cnName: '前级增益', desc: '纯净电平增益与软削波保护' },
-  { id: 'eq', code: 'EQ3', name: 'Parametric EQ', cnName: '三段均衡', desc: '低频/中频/高频三段参量滤波' },
+  { id: 'eq', code: 'EQ4', name: 'Parametric EQ', cnName: '四段均衡', desc: '低频/中低频/中高频/高频四段参量滤波' },
   { id: 'adsr', code: 'ENV', name: 'Breath Envelope', cnName: '呼吸包络', desc: '基于呼吸周期的动态振幅塑形' },
   { id: 'delay', code: 'DLY', name: 'Ping-Pong Delay', cnName: '灵性延迟', desc: '立体声乒乓交替反馈空间延迟' },
   { id: 'reverb', code: 'REV', name: 'Shimmer Reverb', cnName: '空间混响', desc: '卷积脉冲/算法漫反射空灵残响' },
   { id: 'lfo', code: 'LFO', name: 'Dual LFO Modulation', cnName: '双低频调制器', desc: '双通道自由波形调制源与空间颤音' }
 ];
 
-export const SourceRouteSelector: React.FC<{
-  sourceId: SoundSourceId;
-  sourceLabel: string;
-  currentLane: LaneId;
-  onChange?: (source: SoundSourceId, lane: LaneId) => void;
-  isDark: boolean;
-}> = ({ sourceId, sourceLabel, currentLane, onChange, isDark }) => {
-  const options: { id: LaneId; label: string; activeColor: string }[] = [
-    {
-      id: 'laneA',
-      label: 'BUS A',
-      activeColor: isDark
-        ? 'bg-sky-500/20 text-sky-300 border-sky-500/50'
-        : 'bg-sky-50 text-sky-700 border-sky-400 font-semibold'
-    },
-    {
-      id: 'laneB',
-      label: 'BUS B',
-      activeColor: isDark
-        ? 'bg-teal-500/20 text-teal-300 border-teal-500/50'
-        : 'bg-teal-50 text-teal-700 border-teal-400 font-semibold'
-    },
-    {
-      id: 'thru',
-      label: 'THRU',
-      activeColor: isDark
-        ? 'bg-slate-700/60 text-slate-200 border-slate-500'
-        : 'bg-slate-200 text-slate-800 border-slate-400 font-semibold'
-    }
-  ];
-
-  return (
-    <div
-      role="group"
-      aria-label={`Route ${sourceLabel}`}
-      className={`inline-flex items-center p-0.5 rounded-md border text-[9px] font-mono tracking-wider ${
-        isDark ? 'bg-neutral-950/80 border-neutral-800' : 'bg-neutral-100 border-neutral-200'
-      }`}
-    >
-      {options.map(opt => {
-        const isActive = currentLane === opt.id;
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            data-testid={`route-toggle-${sourceId}-${opt.id}`}
-            aria-label={`Route ${sourceLabel} to ${opt.label}`}
-            aria-pressed={isActive}
-            onClick={() => onChange?.(sourceId, opt.id)}
-            className={`px-1.5 py-0.5 rounded transition-all select-none ${
-              isActive
-                ? `${opt.activeColor} border shadow-xs`
-                : isDark
-                ? 'text-slate-400 hover:text-slate-200 border-transparent'
-                : 'text-neutral-500 hover:text-neutral-800 border-transparent'
-            }`}
-          >
-            {opt.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-};
+export { SourceRouteSelector } from './SourceCardShell';
 
 export const HardwareDeck: React.FC<HardwareDeckProps> = ({
   channelStrip: rawChannelStrip = DEFAULT_CHANNEL_STRIP,
@@ -429,6 +345,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
   onDragModuleChange,
   draggingItem: controlledDraggingItem,
   activeSources: propsActiveSources,
+  stagedEffectIds,
   onUnstageEffect
 }) => {
   const activeSources = propsActiveSources ?? ['oscA', 'granular', 'oscB', 'drone', 'ambient'];
@@ -545,17 +462,31 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
 
   // Add Module Modal Popover state
   const [addModuleLane, setAddModuleLane] = useState<'laneA' | 'laneB' | null>(null);
+  useBackDismiss(addModuleLane !== null, () => setAddModuleLane(null));
 
   // Wavetable Drawer
   const [activeWavetableDrawerSource, setActiveWavetableDrawerSource] = useState<string | null>(null);
   const isWavetableDrawerOpen = Boolean(activeWavetableDrawerSource);
   const setIsWavetableDrawerOpen = (open: boolean) => setActiveWavetableDrawerSource(open ? 'oscA' : null);
 
-  // 60fps internal clock ticker synchronized with isPlaying
+  // Only run LFO UI animation ticks while playing AND when at least one active (unbypassed) LFO route exists.
+  const hasActiveLfoRoute = React.useMemo(() => {
+    const lfoModuleBypassed = Boolean(effects.lfo?.bypass);
+    const lfo1Bypassed = lfoModuleBypassed || Boolean(effects.lfo1?.bypass);
+    const lfo2Bypassed = lfoModuleBypassed || Boolean(effects.lfo2?.bypass);
+    return Object.values(modulationRoutes).some(route => {
+      if (!route) return false;
+      if (route.source === 'lfo1') return !lfo1Bypassed;
+      if (route.source === 'lfo2') return !lfo2Bypassed;
+      return false;
+    });
+  }, [modulationRoutes, effects.lfo?.bypass, effects.lfo1?.bypass, effects.lfo2?.bypass]);
+
+  // Frame ticker synchronized with AudioContext clock when an LFO route is active
   const [internalTime, setInternalTime] = useState(0);
 
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!isPlaying || !hasActiveLfoRoute) return;
     let frameId: number;
     let last = performance.now();
     // 低端设备帧率上限,时间轴基于 dt 累加,跳帧不丢时间
@@ -564,13 +495,18 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
       const dt = (now - last) / 1000;
       if (frameGate(now)) {
         last = now;
-        setInternalTime(prev => prev + dt);
+        const audioNow = getAudioCurrentTime?.();
+        if (typeof audioNow === 'number' && Number.isFinite(audioNow) && audioNow > 0) {
+          setInternalTime(audioNow);
+        } else {
+          setInternalTime(prev => prev + dt);
+        }
       }
       frameId = requestAnimationFrame(tick);
     };
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [isPlaying]);
+  }, [isPlaying, hasActiveLfoRoute, getAudioCurrentTime]);
 
   const lfo1Rate = effects.lfo1?.rate ?? 0.15;
   const lfo2Rate = effects.lfo2?.rate ?? 0.08;
@@ -594,7 +530,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
         const rate = route.source === 'lfo1' ? lfo1Rate : lfo2Rate;
         const shape = lfoCfg?.shape ?? 'sine';
         const depth = lfoCfg?.depth ?? 1.0;
-        const bypass = lfoCfg?.bypass ?? false;
+        const bypass = Boolean(effects.lfo?.bypass || lfoCfg?.bypass);
         const polarity = route.bipolar !== undefined
           ? (route.bipolar ? 'bipolar' : 'unipolar')
           : (lfoCfg?.polarity ?? 'bipolar');
@@ -643,7 +579,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
       default:
         return 0;
     }
-  }, [modulationRoutes, breathMacro, isPlaying, effects.lfo1, effects.lfo2, lfo1Rate, lfo2Rate, breathStage, stageProgress, internalTime]);
+  }, [modulationRoutes, breathMacro, isPlaying, effects.lfo?.bypass, effects.lfo1, effects.lfo2, lfo1Rate, lfo2Rate, breathStage, stageProgress, internalTime]);
 
   const handleModAssign = (route: ModulationRoute) => {
     if (!activeModTarget) return;
@@ -787,26 +723,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     }
   })), []);
 
-  const cardContainerClass = isDark
-    ? 'border-neutral-800 bg-neutral-900/50'
-    : 'border-neutral-200 bg-white shadow-sm';
-  const cardHeaderBorderClass = isDark ? 'border-neutral-800/80' : 'border-neutral-200';
-  const cardTitleClass = isDark ? 'text-slate-200' : 'text-neutral-900';
-  const cardSubTitleClass = isDark ? 'text-slate-400' : 'text-neutral-500';
   const sectionTitleClass = isDark ? 'text-slate-400 border-neutral-800' : 'text-neutral-500 border-neutral-200';
-  const innerCardClass = isDark
-    ? 'bg-neutral-950/60 border-neutral-800/80'
-    : 'bg-neutral-50/80 border-neutral-200';
-
-  const getPowerButtonClass = (isBypass: boolean, padding = 'p-1') => `rounded border transition-colors ${padding} ${
-    isBypass
-      ? isDark
-        ? 'border-neutral-700 bg-neutral-800 text-slate-500 hover:bg-neutral-700'
-        : 'border-neutral-200 bg-neutral-100 text-slate-400 hover:bg-neutral-200/60'
-      : isDark
-        ? 'border-neutral-800 bg-neutral-900 text-emerald-400 hover:bg-neutral-800'
-        : 'border-neutral-300 bg-white text-emerald-600 hover:bg-neutral-50 shadow-2xs'
-  }`;
 
 
   const activeLaneAOrder = React.useMemo(() => {
@@ -1111,52 +1028,6 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     resolveDropOnLane(activeItem, targetLane);
   };
 
-  const renderRackSlotControls = (
-    lane: 'laneA' | 'laneB',
-    _slotIndex: number,
-    _totalInLane: number,
-    effectId: string,
-    effectName: string
-  ) => {
-    const targetLaneLabel = lane === 'laneA' ? 'BUS B' : 'BUS A';
-    const targetLane = lane === 'laneA' ? 'laneB' : 'laneA';
-    const moveValidation = validateMoveEffectBetweenLanes(
-      effectId,
-      lane,
-      targetLane,
-      activeLaneAOrder,
-      activeLaneBOrder
-    );
-
-    return (
-      <div className="flex items-center gap-1 font-mono text-[9px]">
-        {/* Hidden fallback button for accessibility and automated test compatibility */}
-        <button
-          type="button"
-          disabled={!moveValidation.allowed}
-          onClick={() => handleTransferEffect(effectId, lane)}
-          aria-label={`Move ${effectName} to ${targetLaneLabel}`}
-          className="sr-only"
-          tabIndex={-1}
-        >
-          {lane === 'laneA' ? '→ BUS B' : '← BUS A'}
-        </button>
-
-        {/* Visually hidden Remove Button: completely removes ✕ from visual UI while retaining 100% test compatibility */}
-        <button
-          type="button"
-          onClick={() => onRemoveEffectFromLane?.(lane, effectId)}
-          aria-label={`Remove ${effectName} from ${lane === 'laneA' ? 'LANE A' : 'LANE B'}`}
-          title="移除模块"
-          className="sr-only"
-          tabIndex={-1}
-        >
-          <X size={12} strokeWidth={1.8} />
-        </button>
-      </div>
-    );
-  };
-
   const renderInsertionIndicator = (lane: 'laneA' | 'laneB', index: number) => {
     if (!dragInsertion || dragInsertion.lane !== lane || dragInsertion.index !== index) {
       return null;
@@ -1185,7 +1056,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
   };
 
   const handleAddModule = (lane: 'laneA' | 'laneB', moduleType: EffectModuleType) => {
-    const allExisting = [...activeLaneAOrder, ...activeLaneBOrder];
+    const allExisting = [...activeLaneAOrder, ...activeLaneBOrder, ...(stagedEffectIds || [])];
     const newInstanceId = generateNextEffectInstanceId(moduleType, allExisting);
     onAddEffectToLane?.(lane, newInstanceId);
     setAddModuleLane(null);
@@ -1229,7 +1100,8 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               mod.id,
               lane,
               activeLaneAOrder,
-              activeLaneBOrder
+              activeLaneBOrder,
+              stagedEffectIds
             );
             const isAllowed = validation.allowed;
             return (
@@ -1278,1289 +1150,34 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     );
   };
 
-  const renderEffectCard = (effectId: string, lane: 'laneA' | 'laneB', slotIndex: number, totalInLane: number) => {
-    const baseType = getEffectModuleType(effectId);
-    const instanceSuffix = effectId.includes('_') ? ` #${effectId.split('_')[1]}` : '';
-
-    const getCardModuleParams = (targetId: string, type: EffectModuleType): any => {
-      if (targetId === type && (effects as any)[type]) {
-        return (effects as any)[type];
-      }
-      if (effects.instances && effects.instances[targetId]) {
-        return effects.instances[targetId];
-      }
-      if ((effects as any)[targetId]) {
-        return (effects as any)[targetId];
-      }
-      return getDefaultEffectParams(type);
-    };
-
-    const dispatchCardChange = (targetId: string, type: EffectModuleType, current: any, partial: any) => {
-      const updated = { ...current, ...partial };
-      if (targetId === type) {
-        onEffectsChange?.({ [type]: partial });
-      } else {
-        onEffectsChange?.({
-          [targetId]: partial,
-          instances: {
-            ...(effects.instances || {}),
-            [targetId]: updated
-          }
-        });
-      }
-    };
-
-    switch (baseType) {
-      case 'gain': {
-        const gainParams = getCardModuleParams(effectId, 'gain');
-        const updateGain = (p: any) => dispatchCardChange(effectId, 'gain', gainParams, p);
-        const knobId = effectId === 'gain' ? 'preamp-gain' : `${effectId}-gain`;
-        return (
-        <div
-          key={`${lane}-${effectId}`}
-          data-testid={`effect-rack-slot-${effectId}`}
-          onDragOver={handleDragOverCard(effectId, lane, slotIndex)}
-          onDragLeave={handleDragLeaveCard(effectId)}
-          onDrop={handleDropOnCard(effectId, lane, slotIndex)}
-          onClick={handleTapPlaceOnCard(lane, slotIndex)}
-          className={`relative rounded-lg border p-3 transition-all duration-150 ${cardContainerClass} ${
-            gainParams?.bypass ? 'opacity-40' : 'opacity-100'
-          } ${dragOverEffectId === effectId ? 'ring-2 ring-sky-400/80 border-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]' : ''} ${
-            draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
-          }`}
-        >
-          <div
-            draggable={true}
-            onDragStart={handleDragStart(effectId, lane, 'Preamp Gain')}
-            onDragEnd={handleDragEnd}
-            onClick={handleTapLiftEffect(effectId, lane, 'Preamp Gain')}
-            title="拖拽重排或跨总线"
-            className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
-          >
-            <div className="flex items-center gap-2">
-              <Volume2 size={14} strokeWidth={1.5} className="text-cyan-400" />
-              <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
-                Preamp Gain{instanceSuffix}
-              </span>
-              <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
-                前级增益与软削波
-              </span>
-              <div
-                aria-hidden="true"
-                className={`w-2 h-2 rounded-full ${
-                  gainParams?.bypass ? 'bg-slate-700' : 'bg-emerald-500'
-                }`}
-              />
-            </div>
-
-            <div className="flex items-center gap-2" onMouseDown={e => e.stopPropagation()}>
-              {renderRackSlotControls(lane, slotIndex, totalInLane, effectId, 'Preamp Gain')}
-
-              {/* Soft-Clip Toggle Button */}
-              <button
-                type="button"
-                onClick={() =>
-                  updateGain({ softClip: !(gainParams?.softClip ?? true) })
-                }
-                className={`text-[9px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
-                  gainParams?.softClip !== false
-                    ? (isDark ? 'border-cyan-500/70 bg-cyan-950/60 text-cyan-300 font-semibold' : 'border-cyan-500 bg-cyan-50 text-cyan-700 font-semibold')
-                    : (isDark ? 'border-neutral-800 bg-neutral-900 text-slate-500' : 'border-neutral-300 bg-neutral-100 text-neutral-400')
-                }`}
-                title="防数字爆音"
-                aria-label="Toggle Soft-Clip Protection"
-              >
-                SOFT-CLIP
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  updateGain({ bypass: !gainParams?.bypass })
-                }
-                aria-label="Preamp Gain Bypass"
-                className={getPowerButtonClass(gainParams?.bypass ?? false)}
-              >
-                <Power size={12} strokeWidth={1.5} />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-around gap-2 py-1">
-            <Knob
-              id={knobId}
-              label="Preamp Gain"
-              value={gainParams?.value ?? 0.0}
-              min={-12.0}
-              max={24.0}
-              step={0.5}
-              unit="dB"
-              formatValue={fmtDbSignedParens}
-              breathStage={breathStage}
-              assignedModulation={modulationRoutes[knobId]}
-              liveModOffset={computeLiveModOffset(knobId)}
-              onChange={val => updateGain({ value: val })}
-              onLongPress={() =>
-                setActiveModTarget({ id: knobId, label: `Preamp Gain${instanceSuffix}` })
-              }
-            />
-
-            <div className="flex flex-col items-center justify-center text-center">
-              <span className={`text-[10px] font-mono font-semibold ${
-                (gainParams?.value ?? 0) > 6
-                  ? 'text-cyan-400'
-                  : (isDark ? 'text-slate-300' : 'text-neutral-700')
-              }`}>
-                {(gainParams?.value ?? 0) >= 0 ? `+${(gainParams?.value ?? 0).toFixed(1)} dB` : `${(gainParams?.value ?? 0).toFixed(1)} dB`}
-              </span>
-              <span className="text-[8.5px] font-mono text-slate-400 mt-0.5">
-                {Math.pow(10, (gainParams?.value ?? 0) / 20).toFixed(2)}x 增益
-              </span>
-              
-            </div>
-          </div>
-        </div>
-        );
-      }
-      case 'drive': {
-        const driveParams = getCardModuleParams(effectId, 'drive');
-        const updateDrive = (p: any) => dispatchCardChange(effectId, 'drive', driveParams, p);
-        const amountKnobId = effectId === 'drive' ? 'drive-amount' : `${effectId}-amount`;
-        const toneKnobId = effectId === 'drive' ? 'drive-tone' : `${effectId}-tone`;
-        return (
-        <div
-          key={`${lane}-${effectId}`}
-          data-testid={`effect-rack-slot-${effectId}`}
-          onDragOver={handleDragOverCard(effectId, lane, slotIndex)}
-          onDragLeave={handleDragLeaveCard(effectId)}
-          onDrop={handleDropOnCard(effectId, lane, slotIndex)}
-          onClick={handleTapPlaceOnCard(lane, slotIndex)}
-          className={`relative rounded-lg border p-3 transition-all duration-150 ${cardContainerClass} ${
-            driveParams.bypass ? 'opacity-40' : 'opacity-100'
-          } ${dragOverEffectId === effectId ? 'ring-2 ring-sky-400/80 border-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]' : ''} ${
-            draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
-          }`}
-        >
-          <div
-            draggable={true}
-            onDragStart={handleDragStart(effectId, lane, 'Tape Warmth Drive')}
-            onDragEnd={handleDragEnd}
-            onClick={handleTapLiftEffect(effectId, lane, 'Tape Warmth Drive')}
-            title="拖拽重排或跨总线"
-            className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
-          >
-            <div className="flex items-center gap-2">
-              <Flame size={14} strokeWidth={1.5} className="text-rose-400" />
-              <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
-                Tape Warmth Drive{instanceSuffix}
-              </span>
-              <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
-                模拟磁带过载
-              </span>
-              <div
-                aria-hidden="true"
-                className={`w-2 h-2 rounded-full ${
-                  driveParams.bypass ? 'bg-slate-700' : 'bg-emerald-500'
-                }`}
-              />
-            </div>
-
-            <div className="flex items-center gap-2" onMouseDown={e => e.stopPropagation()}>
-              {renderRackSlotControls(lane, slotIndex, totalInLane, effectId, 'Tape Warmth Drive')}
-
-              <button
-                type="button"
-                onClick={() =>
-                  updateDrive({ bypass: !driveParams.bypass })
-                }
-                aria-label="Drive Bypass"
-                className={getPowerButtonClass(driveParams.bypass)}
-              >
-                <Power size={12} strokeWidth={1.5} />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-around gap-2">
-            <Knob
-              id={amountKnobId}
-              label="Drive"
-              value={driveParams.amount}
-              min={0}
-              max={1}
-              step={0.01}
-              unit="%"
-              formatValue={fmtPercent}
-              breathStage={breathStage}
-              assignedModulation={modulationRoutes[amountKnobId]}
-              liveModOffset={computeLiveModOffset(amountKnobId)}
-              onChange={val => updateDrive({ amount: val })}
-              onLongPress={() =>
-                setActiveModTarget({ id: amountKnobId, label: `Drive Amount${instanceSuffix}` })
-              }
-            />
-
-            <Knob
-              id={toneKnobId}
-              label="Tone"
-              value={driveParams.tone}
-              min={0}
-              max={1}
-              step={0.01}
-              unit="%"
-              formatValue={fmtPercent}
-              breathStage={breathStage}
-              assignedModulation={modulationRoutes[toneKnobId]}
-              liveModOffset={computeLiveModOffset(toneKnobId)}
-              onChange={val => updateDrive({ tone: val })}
-              onLongPress={() =>
-                setActiveModTarget({ id: toneKnobId, label: `Drive Tone${instanceSuffix}` })
-              }
-            />
-          </div>
-        </div>
-        );
-      }
-      case 'filter': {
-        const filterParams = getCardModuleParams(effectId, 'filter');
-        const updateFilter = (p: any) => dispatchCardChange(effectId, 'filter', filterParams, p);
-        const cutoffKnobId = effectId === 'filter' ? 'filter-cutoff' : `${effectId}-cutoff`;
-        const resKnobId = effectId === 'filter' ? 'filter-resonance' : `${effectId}-resonance`;
-        const currentCutoffRoute = modulationRoutes[cutoffKnobId];
-        const cardLiveCutoff = currentCutoffRoute && currentCutoffRoute.source !== 'manual'
-          ? Math.max(20, Math.min(20000, filterParams.cutoff * Math.pow(2, computeLiveModOffset(cutoffKnobId) * currentCutoffRoute.depth * 2.5)))
-          : undefined;
-
-        const currentResRoute = modulationRoutes[resKnobId];
-        const cardLiveResonance = currentResRoute && currentResRoute.source !== 'manual'
-          ? Math.max(0.1, Math.min(18, filterParams.resonance * (1 + computeLiveModOffset(resKnobId) * currentResRoute.depth)))
-          : undefined;
-
-        return (
-        <div
-          key={`${lane}-${effectId}`}
-          data-testid={`effect-rack-slot-${effectId}`}
-          onDragOver={handleDragOverCard(effectId, lane, slotIndex)}
-          onDragLeave={handleDragLeaveCard(effectId)}
-          onDrop={handleDropOnCard(effectId, lane, slotIndex)}
-          onClick={handleTapPlaceOnCard(lane, slotIndex)}
-          className={`relative rounded-lg border p-3 transition-all duration-150 ${cardContainerClass} ${
-            filterParams.bypass ? 'opacity-40' : 'opacity-100'
-          } ${dragOverEffectId === effectId ? 'ring-2 ring-sky-400/80 border-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]' : ''} ${
-            draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
-          }`}
-        >
-          <div
-            draggable={true}
-            onDragStart={handleDragStart(effectId, lane, 'Multimode Filter')}
-            onDragEnd={handleDragEnd}
-            onClick={handleTapLiftEffect(effectId, lane, 'Multimode Filter')}
-            title="拖拽重排或跨总线"
-            className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
-          >
-            <div className="flex items-center gap-2">
-              <Sliders size={14} strokeWidth={1.5} className="text-sky-400" />
-              <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
-                Multimode Filter{instanceSuffix}
-              </span>
-              <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
-                多模滤波器
-              </span>
-              <div
-                aria-hidden="true"
-                className={`w-2 h-2 rounded-full ${
-                  filterParams.bypass ? 'bg-slate-700' : 'bg-emerald-500'
-                }`}
-              />
-            </div>
-
-            {/* Mode Selectors & Bypass */}
-            <div className="flex items-center gap-1.5 flex-wrap justify-end" onMouseDown={e => e.stopPropagation()}>
-              {renderRackSlotControls(lane, slotIndex, totalInLane, effectId, 'Multimode Filter')}
-
-              {[
-                { type: 'lowpass' as FilterType, label: 'LP' },
-                { type: 'bandpass' as FilterType, label: 'BP' },
-                { type: 'highpass' as FilterType, label: 'HP' },
-                { type: 'notch' as FilterType, label: 'Notch' },
-                { type: 'peak' as FilterType, label: 'Peak' },
-                { type: 'ladder' as FilterType, label: 'Ladder' }
-              ].map(m => (
-                <button
-                  key={m.type}
-                  type="button"
-                  onClick={() => updateFilter({ type: m.type })}
-                  className={`px-1.5 py-0.5 text-[9px] uppercase font-mono rounded border transition-colors ${
-                    filterParams.type === m.type
-                      ? isDark
-                        ? 'border-sky-400 bg-sky-500/20 text-sky-300 font-semibold shadow-[0_0_8px_rgba(56,189,248,0.25)]'
-                        : 'border-sky-600 bg-sky-500 text-white font-bold shadow-xs'
-                      : isDark
-                        ? 'border-neutral-800 bg-neutral-900 text-slate-500 hover:text-slate-300'
-                        : 'border-neutral-300 bg-neutral-100 text-neutral-600 hover:text-neutral-900'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() =>
-                  updateFilter({ bypass: !filterParams.bypass })
-                }
-                aria-label="Filter Bypass"
-                className={getPowerButtonClass(filterParams.bypass)}
-              >
-                <Power size={12} strokeWidth={1.5} />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <Knob
-              id={cutoffKnobId}
-              label="Cutoff"
-              value={filterParams.cutoff}
-              min={20}
-              max={20000}
-              step={1}
-              unit=" Hz"
-              formatValue={fmtHzAuto}
-              breathStage={breathStage}
-              assignedModulation={modulationRoutes[cutoffKnobId]}
-              liveModOffset={computeLiveModOffset(cutoffKnobId)}
-              onChange={val => updateFilter({ cutoff: val })}
-              onLongPress={() =>
-                setActiveModTarget({ id: cutoffKnobId, label: `Filter Cutoff${instanceSuffix}` })
-              }
-            />
-
-            <div className="flex-1 min-w-[110px] max-w-[260px] px-1">
-              <FilterVisualizer
-                type={filterParams.type}
-                cutoff={filterParams.cutoff}
-                resonance={filterParams.resonance}
-                liveModCutoff={cardLiveCutoff}
-                liveModResonance={cardLiveResonance}
-                isDark={isDark}
-              />
-            </div>
-
-            <Knob
-              id={resKnobId}
-              label="Resonance"
-              value={filterParams.resonance}
-              min={0.1}
-              max={18}
-              step={0.1}
-              unit=" Q"
-              formatValue={fmtDec1}
-              breathStage={breathStage}
-              assignedModulation={modulationRoutes[resKnobId]}
-              liveModOffset={computeLiveModOffset(resKnobId)}
-              onChange={val => updateFilter({ resonance: val })}
-              onLongPress={() =>
-                setActiveModTarget({ id: resKnobId, label: `Filter Resonance${instanceSuffix}` })
-              }
-            />
-          </div>
-        </div>
-        );
-      }
-      case 'eq': {
-        const eqParams = getCardModuleParams(effectId, 'eq') ?? DEFAULT_EQ_PARAMS;
-        const updateEq = (partial: any) => {
-          const merged = {
-            ...eqParams,
-            ...partial,
-            low: partial.low ? { ...eqParams.low, ...partial.low } : eqParams.low,
-            midLow: partial.midLow ? { ...eqParams.midLow, ...partial.midLow } : eqParams.midLow,
-            midHigh: partial.midHigh ? { ...eqParams.midHigh, ...partial.midHigh } : eqParams.midHigh,
-            high: partial.high ? { ...eqParams.high, ...partial.high } : eqParams.high,
-          };
-          dispatchCardChange(effectId, 'eq', eqParams, merged);
-        };
-
-        const lowFreqKnobId = effectId === 'eq' ? 'eq-low-freq' : `${effectId}-low-freq`;
-        const lowGainKnobId = effectId === 'eq' ? 'eq-low-gain' : `${effectId}-low-gain`;
-        const lowQKnobId = effectId === 'eq' ? 'eq-low-q' : `${effectId}-low-q`;
-
-        const midLowFreqKnobId = effectId === 'eq' ? 'eq-midlow-freq' : `${effectId}-midlow-freq`;
-        const midLowGainKnobId = effectId === 'eq' ? 'eq-midlow-gain' : `${effectId}-midlow-gain`;
-        const midLowQKnobId = effectId === 'eq' ? 'eq-midlow-q' : `${effectId}-midlow-q`;
-
-        const midHighFreqKnobId = effectId === 'eq' ? 'eq-midhigh-freq' : `${effectId}-midhigh-freq`;
-        const midHighGainKnobId = effectId === 'eq' ? 'eq-midhigh-gain' : `${effectId}-midhigh-gain`;
-        const midHighQKnobId = effectId === 'eq' ? 'eq-midhigh-q' : `${effectId}-midhigh-q`;
-
-        const highFreqKnobId = effectId === 'eq' ? 'eq-high-freq' : `${effectId}-high-freq`;
-        const highGainKnobId = effectId === 'eq' ? 'eq-high-gain' : `${effectId}-high-gain`;
-        const highQKnobId = effectId === 'eq' ? 'eq-high-q' : `${effectId}-high-q`;
-
-        return (
-          <div
-            key={`${lane}-${effectId}`}
-            data-testid={`effect-rack-slot-${effectId}`}
-            onDragOver={handleDragOverCard(effectId, lane, slotIndex)}
-            onDragLeave={handleDragLeaveCard(effectId)}
-            onDrop={handleDropOnCard(effectId, lane, slotIndex)}
-            onClick={handleTapPlaceOnCard(lane, slotIndex)}
-            className={`relative rounded-lg border p-3 transition-all duration-150 ${cardContainerClass} ${
-              eqParams.bypass ? 'opacity-40' : 'opacity-100'
-            } ${dragOverEffectId === effectId ? 'ring-2 ring-sky-400/80 border-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]' : ''} ${
-              draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
-            }`}
-          >
-            <div
-              draggable={true}
-              onDragStart={handleDragStart(effectId, lane, 'Parametric EQ')}
-              onDragEnd={handleDragEnd}
-              onClick={handleTapLiftEffect(effectId, lane, 'Parametric EQ')}
-              title="拖拽重排或跨总线"
-              className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
-            >
-              <div className="flex items-center gap-2">
-                <Sliders size={14} strokeWidth={1.5} className="text-teal-400" />
-                <div className="flex items-baseline gap-1.5">
-                  <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
-                    Parametric EQ{instanceSuffix}
-                  </span>
-                  <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
-                    4段参量均衡
-                  </span>
-                </div>
-                <div
-                  aria-hidden="true"
-                  className={`w-2 h-2 rounded-full ${
-                    eqParams.bypass ? 'bg-slate-700' : 'bg-emerald-500'
-                  }`}
-                />
-              </div>
-
-              <div className="flex items-center gap-2" onMouseDown={e => e.stopPropagation()}>
-                {renderRackSlotControls(lane, slotIndex, totalInLane, effectId, 'Parametric EQ')}
-
-                {/* EQ Bypass */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateEq({ bypass: !eqParams.bypass })
-                  }
-                  aria-label="EQ Bypass"
-                  className={getPowerButtonClass(eqParams.bypass)}
-                >
-                  <Power size={12} strokeWidth={1.5} />
-                </button>
-              </div>
-            </div>
-
-            {/* EQ Frequency Response Visualizer */}
-            <div className="mb-2.5">
-              <EqVisualizer
-                params={eqParams}
-                onChange={newEq => updateEq(newEq)}
-                isDark={isDark}
-                height={100}
-              />
-            </div>
-
-            {/* 4-Band Control Matrix: 2x2 Balanced Studio Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1.5 border-t border-inherit">
-              {/* Band 1: Low */}
-              <div className={`p-2.5 rounded border flex flex-col justify-between gap-2.5 ${innerCardClass}`}>
-                <div className="flex items-center justify-between w-full text-[10px] font-mono border-b pb-1.5 border-inherit">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-                    <span className="text-sky-400 font-semibold tracking-wider whitespace-nowrap">1. LOW BAND</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {(['lowshelf', 'highpass'] as const).map(lt => (
-                      <button
-                        key={lt}
-                        type="button"
-                        onClick={() => updateEq({ low: { type: lt } })}
-                        className={`px-1.5 py-0.5 text-[8.5px] uppercase font-mono rounded border transition-colors ${
-                          eqParams.low.type === lt
-                            ? isDark
-                              ? 'border-sky-400 bg-sky-500/20 text-sky-300 font-semibold shadow-[0_0_8px_rgba(56,189,248,0.25)]'
-                              : 'border-sky-600 bg-sky-500 text-white font-bold shadow-xs'
-                            : isDark
-                            ? 'border-neutral-800 bg-neutral-900 text-slate-500 hover:text-slate-300'
-                            : 'border-neutral-300 bg-neutral-100 text-neutral-600 hover:text-neutral-900'
-                        }`}
-                      >
-                        {lt === 'lowshelf' ? 'SHELF' : 'HPF'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="flex items-center justify-around gap-1">
-                  <Knob
-                    id={lowFreqKnobId}
-                    label="Freq"
-                    value={eqParams.low.frequency}
-                    min={20}
-                    max={500}
-                    step={1}
-                    unit=" Hz"
-                    formatValue={fmtHzInt}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[lowFreqKnobId]}
-                    liveModOffset={computeLiveModOffset(lowFreqKnobId)}
-                    onChange={val => updateEq({ low: { frequency: val } })}
-                    onLongPress={() => setActiveModTarget({ id: lowFreqKnobId, label: `EQ Low Freq${instanceSuffix}` })}
-                  />
-                  <Knob
-                    id={lowGainKnobId}
-                    label="Gain"
-                    value={eqParams.low.gain}
-                    min={-18}
-                    max={18}
-                    step={0.5}
-                    unit=" dB"
-                    formatValue={fmtDbSigned}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[lowGainKnobId]}
-                    liveModOffset={computeLiveModOffset(lowGainKnobId)}
-                    onChange={val => updateEq({ low: { gain: val } })}
-                    onLongPress={() => setActiveModTarget({ id: lowGainKnobId, label: `EQ Low Gain${instanceSuffix}` })}
-                  />
-                  <Knob
-                    id={lowQKnobId}
-                    label="Q"
-                    value={eqParams.low.q}
-                    min={0.1}
-                    max={10}
-                    step={0.1}
-                    unit=""
-                    formatValue={fmtDec1}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[lowQKnobId]}
-                    liveModOffset={computeLiveModOffset(lowQKnobId)}
-                    onChange={val => updateEq({ low: { q: val } })}
-                    onLongPress={() => setActiveModTarget({ id: lowQKnobId, label: `EQ Low Q${instanceSuffix}` })}
-                  />
-                </div>
-              </div>
-
-              {/* Band 2: Mid-Low */}
-              <div className={`p-2.5 rounded border flex flex-col justify-between gap-2.5 ${innerCardClass}`}>
-                <div className="flex items-center justify-between w-full text-[10px] font-mono border-b pb-1.5 border-inherit">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-teal-400" />
-                    <span className="text-teal-400 font-semibold tracking-wider whitespace-nowrap">2. MID-LOW</span>
-                  </div>
-                  <span className="text-[8.5px] font-mono text-slate-500 uppercase">PEAK</span>
-                </div>
-                <div className="flex items-center justify-around gap-1">
-                  <Knob
-                    id={midLowFreqKnobId}
-                    label="Freq"
-                    value={eqParams.midLow.frequency}
-                    min={100}
-                    max={2500}
-                    step={5}
-                    unit=" Hz"
-                    formatValue={fmtHzInt}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[midLowFreqKnobId]}
-                    liveModOffset={computeLiveModOffset(midLowFreqKnobId)}
-                    onChange={val => updateEq({ midLow: { frequency: val } })}
-                    onLongPress={() => setActiveModTarget({ id: midLowFreqKnobId, label: `EQ MidLow Freq${instanceSuffix}` })}
-                  />
-                  <Knob
-                    id={midLowGainKnobId}
-                    label="Gain"
-                    value={eqParams.midLow.gain}
-                    min={-18}
-                    max={18}
-                    step={0.5}
-                    unit=" dB"
-                    formatValue={fmtDbSigned}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[midLowGainKnobId]}
-                    liveModOffset={computeLiveModOffset(midLowGainKnobId)}
-                    onChange={val => updateEq({ midLow: { gain: val } })}
-                    onLongPress={() => setActiveModTarget({ id: midLowGainKnobId, label: `EQ MidLow Gain${instanceSuffix}` })}
-                  />
-                  <Knob
-                    id={midLowQKnobId}
-                    label="Q"
-                    value={eqParams.midLow.q}
-                    min={0.1}
-                    max={10}
-                    step={0.1}
-                    unit=""
-                    formatValue={fmtDec1}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[midLowQKnobId]}
-                    liveModOffset={computeLiveModOffset(midLowQKnobId)}
-                    onChange={val => updateEq({ midLow: { q: val } })}
-                    onLongPress={() => setActiveModTarget({ id: midLowQKnobId, label: `EQ MidLow Q${instanceSuffix}` })}
-                  />
-                </div>
-              </div>
-
-              {/* Band 3: Mid-High */}
-              <div className={`p-2.5 rounded border flex flex-col justify-between gap-2.5 ${innerCardClass}`}>
-                <div className="flex items-center justify-between w-full text-[10px] font-mono border-b pb-1.5 border-inherit">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400" />
-                    <span className="text-indigo-400 font-semibold tracking-wider whitespace-nowrap">3. MID-HIGH</span>
-                  </div>
-                  <span className="text-[8.5px] font-mono text-slate-500 uppercase">PEAK</span>
-                </div>
-                <div className="flex items-center justify-around gap-1">
-                  <Knob
-                    id={midHighFreqKnobId}
-                    label="Freq"
-                    value={eqParams.midHigh.frequency}
-                    min={500}
-                    max={8000}
-                    step={10}
-                    unit=" Hz"
-                    formatValue={fmtHzAuto}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[midHighFreqKnobId]}
-                    liveModOffset={computeLiveModOffset(midHighFreqKnobId)}
-                    onChange={val => updateEq({ midHigh: { frequency: val } })}
-                    onLongPress={() => setActiveModTarget({ id: midHighFreqKnobId, label: `EQ MidHigh Freq${instanceSuffix}` })}
-                  />
-                  <Knob
-                    id={midHighGainKnobId}
-                    label="Gain"
-                    value={eqParams.midHigh.gain}
-                    min={-18}
-                    max={18}
-                    step={0.5}
-                    unit=" dB"
-                    formatValue={fmtDbSigned}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[midHighGainKnobId]}
-                    liveModOffset={computeLiveModOffset(midHighGainKnobId)}
-                    onChange={val => updateEq({ midHigh: { gain: val } })}
-                    onLongPress={() => setActiveModTarget({ id: midHighGainKnobId, label: `EQ MidHigh Gain${instanceSuffix}` })}
-                  />
-                  <Knob
-                    id={midHighQKnobId}
-                    label="Q"
-                    value={eqParams.midHigh.q}
-                    min={0.1}
-                    max={10}
-                    step={0.1}
-                    unit=""
-                    formatValue={fmtDec1}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[midHighQKnobId]}
-                    liveModOffset={computeLiveModOffset(midHighQKnobId)}
-                    onChange={val => updateEq({ midHigh: { q: val } })}
-                    onLongPress={() => setActiveModTarget({ id: midHighQKnobId, label: `EQ MidHigh Q${instanceSuffix}` })}
-                  />
-                </div>
-              </div>
-
-              {/* Band 4: High */}
-              <div className={`p-2.5 rounded border flex flex-col justify-between gap-2.5 ${innerCardClass}`}>
-                <div className="flex items-center justify-between w-full text-[10px] font-mono border-b pb-1.5 border-inherit">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />
-                    <span className="text-violet-400 font-semibold tracking-wider whitespace-nowrap">4. HIGH BAND</span>
-                  </div>
-                  <span className="text-[8.5px] font-mono text-slate-500 uppercase">SHELF</span>
-                </div>
-                <div className="flex items-center justify-around gap-1">
-                  <Knob
-                    id={highFreqKnobId}
-                    label="Freq"
-                    value={eqParams.high.frequency}
-                    min={2000}
-                    max={20000}
-                    step={50}
-                    unit=" Hz"
-                    formatValue={fmtkHz}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[highFreqKnobId]}
-                    liveModOffset={computeLiveModOffset(highFreqKnobId)}
-                    onChange={val => updateEq({ high: { frequency: val } })}
-                    onLongPress={() => setActiveModTarget({ id: highFreqKnobId, label: `EQ High Freq${instanceSuffix}` })}
-                  />
-                  <Knob
-                    id={highGainKnobId}
-                    label="Gain"
-                    value={eqParams.high.gain}
-                    min={-18}
-                    max={18}
-                    step={0.5}
-                    unit=" dB"
-                    formatValue={fmtDbSigned}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[highGainKnobId]}
-                    liveModOffset={computeLiveModOffset(highGainKnobId)}
-                    onChange={val => updateEq({ high: { gain: val } })}
-                    onLongPress={() => setActiveModTarget({ id: highGainKnobId, label: `EQ High Gain${instanceSuffix}` })}
-                  />
-                  <Knob
-                    id={highQKnobId}
-                    label="Q"
-                    value={eqParams.high.q}
-                    min={0.1}
-                    max={10}
-                    step={0.1}
-                    unit=""
-                    formatValue={fmtDec1}
-                    breathStage={breathStage}
-                    assignedModulation={modulationRoutes[highQKnobId]}
-                    liveModOffset={computeLiveModOffset(highQKnobId)}
-                    onChange={val => updateEq({ high: { q: val } })}
-                    onLongPress={() => setActiveModTarget({ id: highQKnobId, label: `EQ High Q${instanceSuffix}` })}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      }
-      case 'delay': {
-        const delayParams = getCardModuleParams(effectId, 'delay');
-        const updateDelay = (p: any) => dispatchCardChange(effectId, 'delay', delayParams, p);
-        const timeKnobId = effectId === 'delay' ? 'delay-time' : `${effectId}-time`;
-        const feedbackKnobId = effectId === 'delay' ? 'delay-feedback' : `${effectId}-feedback`;
-        const mixKnobId = effectId === 'delay' ? 'delay-mix' : `${effectId}-mix`;
-        return (
-          <div
-            key={`${lane}-${effectId}`}
-            data-testid={`effect-rack-slot-${effectId}`}
-            onDragOver={handleDragOverCard(effectId, lane, slotIndex)}
-            onDragLeave={handleDragLeaveCard(effectId)}
-            onDrop={handleDropOnCard(effectId, lane, slotIndex)}
-            onClick={handleTapPlaceOnCard(lane, slotIndex)}
-            className={`relative rounded-lg border p-3 transition-all duration-150 ${cardContainerClass} ${
-              delayParams.bypass ? 'opacity-40' : 'opacity-100'
-            } ${dragOverEffectId === effectId ? 'ring-2 ring-sky-400/80 border-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]' : ''} ${
-              draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
-            }`}
-          >
-            <div
-              draggable={true}
-              onDragStart={handleDragStart(effectId, lane, 'Ping-Pong Delay')}
-              onDragEnd={handleDragEnd}
-              onClick={handleTapLiftEffect(effectId, lane, 'Ping-Pong Delay')}
-              title="拖拽重排或跨总线"
-              className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
-            >
-              <div className="flex items-center gap-2">
-                <Repeat size={14} strokeWidth={1.5} className="text-violet-400" />
-                <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
-                  Ping-Pong Delay{instanceSuffix}
-                </span>
-                <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
-                  乒乓立体声延迟
-                </span>
-                <div
-                  aria-hidden="true"
-                  className={`w-2 h-2 rounded-full ${
-                    delayParams.bypass ? 'bg-slate-700' : 'bg-emerald-500'
-                  }`}
-                />
-              </div>
-
-              <div className="flex items-center gap-2" onMouseDown={e => e.stopPropagation()}>
-                {renderRackSlotControls(lane, slotIndex, totalInLane, effectId, 'Ping-Pong Delay')}
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateDelay({ bypass: !delayParams.bypass })
-                  }
-                  aria-label="Delay Bypass"
-                  className={getPowerButtonClass(delayParams.bypass)}
-                >
-                  <Power size={12} strokeWidth={1.5} />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-1">
-              <Knob
-                id={timeKnobId}
-                label="Time"
-                value={delayParams.time}
-                min={0.01}
-                max={3.0}
-                step={0.01}
-                unit="s"
-                formatValue={fmtSeconds2}
-                breathStage={breathStage}
-                assignedModulation={modulationRoutes[timeKnobId]}
-                liveModOffset={computeLiveModOffset(timeKnobId)}
-                onChange={val => updateDelay({ time: val })}
-                onLongPress={() =>
-                  setActiveModTarget({ id: timeKnobId, label: `Delay Time${instanceSuffix}` })
-                }
-              />
-
-              <Knob
-                id={feedbackKnobId}
-                label="Feedback"
-                value={delayParams.feedback}
-                min={0}
-                max={0.95}
-                step={0.01}
-                unit="%"
-                formatValue={fmtPercent}
-                breathStage={breathStage}
-                assignedModulation={modulationRoutes[feedbackKnobId]}
-                liveModOffset={computeLiveModOffset(feedbackKnobId)}
-                onChange={val => updateDelay({ feedback: val })}
-                onLongPress={() =>
-                  setActiveModTarget({ id: feedbackKnobId, label: `Delay Feedback${instanceSuffix}` })
-                }
-              />
-
-              <Knob
-                id={mixKnobId}
-                label="Mix"
-                value={delayParams.mix}
-                min={0}
-                max={1}
-                step={0.01}
-                unit="%"
-                formatValue={fmtPercent}
-                breathStage={breathStage}
-                assignedModulation={modulationRoutes[mixKnobId]}
-                liveModOffset={computeLiveModOffset(mixKnobId)}
-                onChange={val => updateDelay({ mix: val })}
-                onLongPress={() =>
-                  setActiveModTarget({ id: mixKnobId, label: `Delay Mix${instanceSuffix}` })
-                }
-              />
-            </div>
-          </div>
-        );
-      }
-      case 'reverb': {
-        const reverbParams = getCardModuleParams(effectId, 'reverb');
-        const updateReverb = (p: any) => dispatchCardChange(effectId, 'reverb', reverbParams, p);
-        const decayKnobId = effectId === 'reverb' ? 'reverb-decay' : `${effectId}-decay`;
-        const dampingKnobId = effectId === 'reverb' ? 'reverb-damping' : `${effectId}-damping`;
-        const mixKnobId = effectId === 'reverb' ? 'reverb-mix' : `${effectId}-mix`;
-        return (
-          <div
-            key={`${lane}-${effectId}`}
-            data-testid={`effect-rack-slot-${effectId}`}
-            onDragOver={handleDragOverCard(effectId, lane, slotIndex)}
-            onDragLeave={handleDragLeaveCard(effectId)}
-            onDrop={handleDropOnCard(effectId, lane, slotIndex)}
-            onClick={handleTapPlaceOnCard(lane, slotIndex)}
-            className={`relative rounded-lg border p-3 transition-all duration-150 ${cardContainerClass} ${
-              reverbParams.bypass ? 'opacity-40' : 'opacity-100'
-            } ${dragOverEffectId === effectId ? 'ring-2 ring-sky-400/80 border-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]' : ''} ${
-              draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
-            }`}
-          >
-            <div
-              draggable={true}
-              onDragStart={handleDragStart(effectId, lane, 'Synthetic Reverb')}
-              onDragEnd={handleDragEnd}
-              onClick={handleTapLiftEffect(effectId, lane, 'Synthetic Reverb')}
-              title="拖拽重排或跨总线"
-              className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
-            >
-              <div className="flex items-center gap-2">
-                <Maximize2 size={14} strokeWidth={1.5} className="text-emerald-400" />
-                <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
-                  Synthetic Reverb{instanceSuffix}
-                </span>
-                <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
-                  空间混响
-                </span>
-                <div
-                  aria-hidden="true"
-                  className={`w-2 h-2 rounded-full ${
-                    reverbParams.bypass ? 'bg-slate-700' : 'bg-emerald-500'
-                  }`}
-                />
-              </div>
-
-              <div className="flex items-center gap-2" onMouseDown={e => e.stopPropagation()}>
-                {renderRackSlotControls(lane, slotIndex, totalInLane, effectId, 'Synthetic Reverb')}
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateReverb({ bypass: !reverbParams.bypass })
-                  }
-                  aria-label="Reverb Bypass"
-                  className={getPowerButtonClass(reverbParams.bypass)}
-                >
-                  <Power size={12} strokeWidth={1.5} />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-around gap-2">
-              <Knob
-                id={decayKnobId}
-                label="Decay"
-                value={reverbParams.decayTime}
-                min={0.5}
-                max={12.0}
-                step={0.1}
-                unit="s"
-                formatValue={fmtSeconds1}
-                breathStage={breathStage}
-                assignedModulation={modulationRoutes[decayKnobId]}
-                liveModOffset={computeLiveModOffset(decayKnobId)}
-                onChange={val => updateReverb({ decayTime: val })}
-                onLongPress={() =>
-                  setActiveModTarget({ id: decayKnobId, label: `Reverb Decay${instanceSuffix}` })
-                }
-              />
-
-              <Knob
-                id={dampingKnobId}
-                label="Damping"
-                value={reverbParams.damping}
-                min={0}
-                max={1}
-                step={0.01}
-                unit="%"
-                formatValue={fmtPercent}
-                breathStage={breathStage}
-                assignedModulation={modulationRoutes[dampingKnobId]}
-                liveModOffset={computeLiveModOffset(dampingKnobId)}
-                onChange={val => updateReverb({ damping: val })}
-                onLongPress={() =>
-                  setActiveModTarget({ id: dampingKnobId, label: `Reverb Damping${instanceSuffix}` })
-                }
-              />
-
-              <Knob
-                id={mixKnobId}
-                label="Mix"
-                value={reverbParams.mix}
-                min={0}
-                max={1}
-                step={0.01}
-                unit="%"
-                formatValue={fmtPercent}
-                breathStage={breathStage}
-                assignedModulation={modulationRoutes[mixKnobId]}
-                liveModOffset={computeLiveModOffset(mixKnobId)}
-                onChange={val => updateReverb({ mix: val })}
-                onLongPress={() =>
-                  setActiveModTarget({ id: mixKnobId, label: `Reverb Mix${instanceSuffix}` })
-                }
-              />
-            </div>
-          </div>
-        );
-      }
-      case 'adsr': {
-        const adsrParams = getCardModuleParams(effectId, 'adsr');
-        const updateAdsr = (p: any) => dispatchCardChange(effectId, 'adsr', adsrParams, p);
-        const attackKnobId = effectId === 'adsr' ? 'adsr-attack' : `${effectId}-attack`;
-        const decayKnobId = effectId === 'adsr' ? 'adsr-decay' : `${effectId}-decay`;
-        const sustainKnobId = effectId === 'adsr' ? 'adsr-sustain' : `${effectId}-sustain`;
-        const releaseKnobId = effectId === 'adsr' ? 'adsr-release' : `${effectId}-release`;
-        return (
-          <div
-            key={`${lane}-${effectId}`}
-            data-testid="effect-rack-slot-adsr"
-            onDragOver={handleDragOverCard(effectId, lane, slotIndex)}
-            onDragLeave={handleDragLeaveCard(effectId)}
-            onDrop={handleDropOnCard(effectId, lane, slotIndex)}
-            onClick={handleTapPlaceOnCard(lane, slotIndex)}
-            className={`relative rounded-lg border p-3 transition-all duration-150 ${cardContainerClass} ${
-              adsrParams.bypass ? 'opacity-40' : 'opacity-100'
-            } ${dragOverEffectId === effectId ? 'ring-2 ring-sky-400/80 border-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]' : ''} ${
-              draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
-            }`}
-          >
-            <div
-              draggable={true}
-              onDragStart={handleDragStart(effectId, lane, 'ADSR Envelope')}
-              onDragEnd={handleDragEnd}
-              onClick={handleTapLiftEffect(effectId, lane, 'ADSR Envelope')}
-              title="拖拽重排或跨总线"
-              className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
-            >
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-sky-400" />
-                <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
-                  ADSR Envelope{instanceSuffix}
-                </span>
-                <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
-                  包络塑形
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5" onMouseDown={e => e.stopPropagation()}>
-                {renderRackSlotControls(lane, slotIndex, totalInLane, effectId, 'ADSR Envelope')}
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateAdsr({ bypass: !adsrParams.bypass })
-                  }
-                  aria-label="ADSR Envelope Bypass"
-                  className={getPowerButtonClass(adsrParams.bypass ?? false)}
-                >
-                  <Power size={12} strokeWidth={1.5} />
-                </button>
-              </div>
-            </div>
-
-            <div className="my-2">
-              <AdsrEnvelopeVisualizer
-                attack={adsrParams.attack}
-                decay={adsrParams.decay}
-                sustain={adsrParams.sustain}
-                release={adsrParams.release}
-                isPlaying={isPlaying}
-                isDark={isDark}
-                onChange={params => updateAdsr(params)}
-              />
-            </div>
-
-            <div className="grid grid-cols-4 gap-1 pt-1 border-t border-neutral-800/60">
-              <Knob
-                id={attackKnobId}
-                label="Attack"
-                ariaLabel="ADSR Attack"
-                value={adsrParams.attack}
-                min={0.005}
-                max={15.0}
-                step={0.01}
-                unit="s"
-                formatValue={fmtSeconds2}
-                onChange={val => updateAdsr({ attack: val })}
-              />
-              <Knob
-                id={decayKnobId}
-                label="Decay"
-                ariaLabel="ADSR Decay"
-                value={adsrParams.decay}
-                min={0.005}
-                max={15.0}
-                step={0.01}
-                unit="s"
-                formatValue={fmtSeconds2}
-                onChange={val => updateAdsr({ decay: val })}
-              />
-              <Knob
-                id={sustainKnobId}
-                label="Sustain"
-                ariaLabel="ADSR Sustain"
-                value={adsrParams.sustain}
-                min={0.0}
-                max={1.0}
-                step={0.01}
-                unit="%"
-                formatValue={fmtPercent}
-                onChange={val => updateAdsr({ sustain: val })}
-              />
-              <Knob
-                id={releaseKnobId}
-                label="Release"
-                ariaLabel="ADSR Release"
-                value={adsrParams.release}
-                min={0.005}
-                max={15.0}
-                step={0.01}
-                unit="s"
-                formatValue={fmtSeconds2}
-                onChange={val => updateAdsr({ release: val })}
-              />
-            </div>
-          </div>
-        );
-      }
-      case 'lfo': {
-        const lfoModuleParams = getCardModuleParams(effectId, 'lfo');
-        const lfo1Params = lfoModuleParams.lfo1 ?? effects.lfo1 ?? { shape: 'sine', rate: 0.15, depth: 0.25 };
-        const lfo2Params = lfoModuleParams.lfo2 ?? effects.lfo2 ?? { shape: 'sine', rate: 0.08, depth: 0.4 };
-        const lfoBypass = lfoModuleParams.bypass ?? false;
-
-        const updateLfoModule = (partial: any) => {
-          const updated = {
-            ...lfoModuleParams,
-            ...partial,
-            lfo1: partial.lfo1 ? { ...lfo1Params, ...partial.lfo1 } : (lfoModuleParams.lfo1 ?? lfo1Params),
-            lfo2: partial.lfo2 ? { ...lfo2Params, ...partial.lfo2 } : (lfoModuleParams.lfo2 ?? lfo2Params),
-            bypass: partial.bypass !== undefined ? partial.bypass : lfoBypass
-          };
-          dispatchCardChange(effectId, 'lfo', lfoModuleParams, updated);
-          if (effectId === 'lfo') {
-            if (partial.lfo1) onEffectsChange?.({ lfo1: partial.lfo1 });
-            if (partial.lfo2) onEffectsChange?.({ lfo2: partial.lfo2 });
-            if (partial.bypass !== undefined) onEffectsChange?.({ lfo: { bypass: partial.bypass } });
-          }
-        };
-
-        const lfo1RateId = effectId === 'lfo' ? `rack-lfo1-rate-${lane}` : `${effectId}-lfo1-rate`;
-        const lfo1DepthId = effectId === 'lfo' ? `rack-lfo1-depth-${lane}` : `${effectId}-lfo1-depth`;
-        const lfo2RateId = effectId === 'lfo' ? `rack-lfo2-rate-${lane}` : `${effectId}-lfo2-rate`;
-        const lfo2DepthId = effectId === 'lfo' ? `rack-lfo2-depth-${lane}` : `${effectId}-lfo2-depth`;
-
-        return (
-          <div
-            key={`${lane}-${effectId}`}
-            data-testid="effect-rack-slot-lfo"
-            onDragOver={handleDragOverCard(effectId, lane, slotIndex)}
-            onDragLeave={handleDragLeaveCard(effectId)}
-            onDrop={handleDropOnCard(effectId, lane, slotIndex)}
-            onClick={handleTapPlaceOnCard(lane, slotIndex)}
-            className={`relative rounded-lg border p-3 transition-all duration-150 ${cardContainerClass} ${
-              lfoBypass ? 'opacity-40' : 'opacity-100'
-            } ${dragOverEffectId === effectId ? 'ring-2 ring-sky-400/80 border-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]' : ''} ${
-              draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
-            }`}
-          >
-            <div
-              draggable={true}
-              onDragStart={handleDragStart(effectId, lane, 'Dual LFO')}
-              onDragEnd={handleDragEnd}
-              onClick={handleTapLiftEffect(effectId, lane, 'Dual LFO')}
-              title="拖拽重排或跨总线"
-              className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
-            >
-              <div className="flex items-center gap-2">
-                <Activity size={14} strokeWidth={1.5} className="text-teal-400" />
-                <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
-                  Dual LFO Modulation{instanceSuffix}
-                </span>
-                <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
-                  双通道低频调制
-                </span>
-                <div
-                  aria-hidden="true"
-                  className={`w-2 h-2 rounded-full ${
-                    lfoBypass ? 'bg-slate-700' : 'bg-emerald-500'
-                  }`}
-                />
-              </div>
-              <div className="flex items-center gap-1.5" onMouseDown={e => e.stopPropagation()}>
-                {renderRackSlotControls(lane, slotIndex, totalInLane, effectId, 'Dual LFO')}
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateLfoModule({ bypass: !lfoBypass })
-                  }
-                  aria-label="Dual LFO Bypass"
-                  className={getPowerButtonClass(lfoBypass)}
-                >
-                  <Power size={12} strokeWidth={1.5} />
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-              {/* LFO 1 Channel */}
-              <div className={`p-2.5 rounded border flex flex-col items-center gap-2 ${innerCardClass}`}>
-                <div className="flex items-center justify-between w-full text-[10px] font-mono border-b pb-1.5 border-inherit">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-                    <span className="text-sky-400 font-semibold tracking-wider">LFO 1 PRIMARY</span>
-                  </div>
-                  <span className="text-[9px] font-mono text-slate-400 uppercase">{lfo1Params.shape}</span>
-                </div>
-                <div className="w-full flex justify-center py-1">
-                  <SerumLfoScope
-                    id={`rack-lfo1-${lane}-${slotIndex}-${effectId}`}
-                    shape={lfo1Params.shape}
-                    rate={lfo1Params.rate}
-                    depth={lfo1Params.depth}
-                    isPlaying={isPlaying}
-                    width={96}
-                    height={46}
-                    onShapeChange={shape => updateLfoModule({ lfo1: { shape } })}
-                    isDark={isDark}
-                  />
-                </div>
-                <div className="flex items-center justify-around w-full gap-1 pt-1 border-t border-inherit">
-                  <Knob
-                    id={lfo1RateId}
-                    label="Rate"
-                    ariaLabel="Rack LFO 1 Rate"
-                    value={lfo1Params.rate}
-                    min={0.01}
-                    max={20.0}
-                    step={0.01}
-                    unit="Hz"
-                    formatValue={fmtHz2}
-                    onChange={v => updateLfoModule({ lfo1: { rate: v } })}
-                  />
-                  <Knob
-                    id={lfo1DepthId}
-                    label="Depth"
-                    ariaLabel="Rack LFO 1 Depth"
-                    value={lfo1Params.depth}
-                    min={0.0}
-                    max={1.0}
-                    step={0.01}
-                    unit="%"
-                    formatValue={fmtPercent}
-                    onChange={v => updateLfoModule({ lfo1: { depth: v } })}
-                  />
-                </div>
-              </div>
-
-              {/* LFO 2 Channel */}
-              <div className={`p-2.5 rounded border flex flex-col items-center gap-2 ${innerCardClass}`}>
-                <div className="flex items-center justify-between w-full text-[10px] font-mono border-b pb-1.5 border-inherit">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-teal-400" />
-                    <span className="text-teal-400 font-semibold tracking-wider">LFO 2 SECONDARY</span>
-                  </div>
-                  <span className="text-[9px] font-mono text-slate-400 uppercase">{lfo2Params.shape}</span>
-                </div>
-                <div className="w-full flex justify-center py-1">
-                  <SerumLfoScope
-                    id={`rack-lfo2-${lane}-${slotIndex}-${effectId}`}
-                    shape={lfo2Params.shape}
-                    rate={lfo2Params.rate}
-                    depth={lfo2Params.depth}
-                    isPlaying={isPlaying}
-                    width={96}
-                    height={46}
-                    onShapeChange={shape => updateLfoModule({ lfo2: { shape } })}
-                    isDark={isDark}
-                  />
-                </div>
-                <div className="flex items-center justify-around w-full gap-1 pt-1 border-t border-inherit">
-                  <Knob
-                    id={lfo2RateId}
-                    label="Rate"
-                    ariaLabel="Rack LFO 2 Rate"
-                    value={lfo2Params.rate}
-                    min={0.01}
-                    max={20.0}
-                    step={0.01}
-                    unit="Hz"
-                    formatValue={fmtHz2}
-                    onChange={v => updateLfoModule({ lfo2: { rate: v } })}
-                  />
-                  <Knob
-                    id={lfo2DepthId}
-                    label="Depth"
-                    ariaLabel="Rack LFO 2 Depth"
-                    value={lfo2Params.depth}
-                    min={0.0}
-                    max={1.0}
-                    step={0.01}
-                    unit="%"
-                    formatValue={fmtPercent}
-                    onChange={v => updateLfoModule({ lfo2: { depth: v } })}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      }
-      default:
-        return null;
-    }
-  };
+  const renderEffectCard = (effectId: string, lane: 'laneA' | 'laneB', slotIndex: number, _totalInLane: number) => (
+    <EffectRackCard
+      effectId={effectId}
+      lane={lane}
+      slotIndex={slotIndex}
+      effects={effects}
+      activeLaneAOrder={activeLaneAOrder}
+      activeLaneBOrder={activeLaneBOrder}
+      breathStage={breathStage}
+      isPlaying={isPlaying}
+      isDark={isDark}
+      modulationRoutes={modulationRoutes}
+      dragOverEffectId={dragOverEffectId}
+      draggingItem={draggingItem}
+      computeLiveModOffset={computeLiveModOffset}
+      onEffectsChange={onEffectsChange}
+      onSetActiveModTarget={setActiveModTarget}
+      onTransferEffect={handleTransferEffect}
+      onRemoveEffectFromLane={onRemoveEffectFromLane}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+      onDragOverCard={handleDragOverCard}
+      onDragLeaveCard={handleDragLeaveCard}
+      onDropOnCard={handleDropOnCard}
+      onTapLiftEffect={handleTapLiftEffect}
+      onTapPlaceOnCard={handleTapPlaceOnCard}
+    />
+  );
 
   return (
     <div

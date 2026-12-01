@@ -107,6 +107,7 @@ export const FilterVisualizer: React.FC<FilterVisualizerProps> = ({
   isDark,
   className = ''
 }) => {
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const effectiveCutoff = liveModCutoff !== undefined ? liveModCutoff : cutoff;
   const effectiveResonance = liveModResonance !== undefined ? liveModResonance : resonance;
 
@@ -186,11 +187,11 @@ export const FilterVisualizer: React.FC<FilterVisualizerProps> = ({
         preserveAspectRatio="none"
       >
         <defs>
-          <linearGradient id="filterAreaGrad" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={`${uid}-filterAreaGrad`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={accBase} stopOpacity={isDark ? '0.22' : '0.18'} />
             <stop offset="100%" stopColor={accBase} stopOpacity="0.0" />
           </linearGradient>
-          <linearGradient id="modBeadGrad" x1="0" y1="0" x2="1" y2="1">
+          <linearGradient id={`${uid}-modBeadGrad`} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stopColor={accBase} />
             <stop offset="100%" stopColor={accSoft} />
           </linearGradient>
@@ -226,7 +227,7 @@ export const FilterVisualizer: React.FC<FilterVisualizerProps> = ({
         />
 
         {/* Shaded Response Area */}
-        <path d={areaPathData} fill="url(#filterAreaGrad)" />
+        <path d={areaPathData} fill={`url(#${uid}-filterAreaGrad)`} />
 
         {/* Dynamic Cutoff Vertical Guide & Modulation Pulse */}
         <line
@@ -255,7 +256,7 @@ export const FilterVisualizer: React.FC<FilterVisualizerProps> = ({
           cx={cutoffX}
           cy={cutoffY}
           r={isModulated ? '3.2' : '2.5'}
-          fill="url(#modBeadGrad)"
+          fill={`url(#${uid}-modBeadGrad)`}
           stroke={isDark ? '#09090b' : '#ffffff'}
           strokeWidth="1.2"
           className="transition-transform duration-75"

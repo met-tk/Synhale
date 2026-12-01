@@ -1,7 +1,43 @@
 import { useEffect, useRef } from 'react';
 
 const openDialogs: HTMLElement[] = [];
+const backDismissStack: Array<() => void> = [];
 let originalBodyOverflow = '';
+
+/** Dispatch topmost overlay dismiss handler (Android hardware back / backbutton). */
+export function dispatchBackDismiss(): boolean {
+  const handler = backDismissStack[backDismissStack.length - 1];
+  if (!handler) return false;
+  handler();
+  return true;
+}
+
+if (typeof window !== 'undefined') {
+  (window as unknown as { __synhaleHandleBackPress?: () => boolean }).__synhaleHandleBackPress = dispatchBackDismiss;
+  if (typeof document !== 'undefined') {
+    document.addEventListener('backbutton', (event: Event) => {
+      if (dispatchBackDismiss()) {
+        event.preventDefault();
+      }
+    });
+  }
+}
+
+/** Register an overlay dismiss callback on the LIFO Android back navigation stack. */
+export function useBackDismiss(isOpen: boolean, onDismiss: () => void): void {
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const entry = () => onDismissRef.current();
+    backDismissStack.push(entry);
+    return () => {
+      const idx = backDismissStack.indexOf(entry);
+      if (idx !== -1) backDismissStack.splice(idx, 1);
+    };
+  }, [isOpen]);
+}
 
 function getFocusableElements(dialog: HTMLElement): HTMLElement[] {
   return Array.from(dialog.querySelectorAll<HTMLElement>(
@@ -27,6 +63,8 @@ export function useModalDialog(isOpen: boolean, onClose: () => void) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
+  useBackDismiss(isOpen, () => onCloseRef.current());
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!isOpen || !dialog) return;
@@ -43,6 +81,9 @@ export function useModalDialog(isOpen: boolean, onClose: () => void) {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isForemost() || event.isComposing) return;
       if (event.key === 'Escape') {
+        if (event.target instanceof HTMLElement && event.target.closest('[data-escape-intercept="true"]')) {
+          return;
+        }
         event.preventDefault();
         event.stopImmediatePropagation();
         onCloseRef.current();

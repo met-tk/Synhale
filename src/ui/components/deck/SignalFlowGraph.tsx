@@ -10,7 +10,7 @@
  * Strict industrial aesthetic: 100% zero emoji, 1px precision borders, high contrast.
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Activity, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
 import { readAccent } from '../../theme/deckPalette';
 import {
@@ -125,6 +125,15 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
     setDraggedItem(null);
     setDropTarget(null);
   };
+
+  useEffect(() => () => {
+    clearLongPressTimer();
+    const st = touchDragRef.current;
+    if (st?.ghostEl && st.ghostEl.parentNode) {
+      st.ghostEl.parentNode.removeChild(st.ghostEl);
+    }
+    touchDragRef.current = null;
+  }, []);
 
   const handleEffectPointerDown = (e: React.PointerEvent<HTMLDivElement>, id: string, lane: 'laneA' | 'laneB') => {
     // Only arm touch pen input here — mouse is handled by HTML5 DnD

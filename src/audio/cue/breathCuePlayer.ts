@@ -402,11 +402,16 @@ export async function playCueSoundAsync(
   try {
     const ctx = externalCtx || getSharedContext();
     if (!ctx || ctx.state === 'closed') return;
+    const resumePromise =
+      ctx.state === 'suspended' && 'resume' in ctx && typeof (ctx as AudioContext).resume === 'function'
+        ? (ctx as AudioContext).resume().catch(() => {})
+        : null;
     const sampleUrl = CUE_PRESETS[preset]?.sampleUrl;
     const safeUrl = sampleUrl ? resolveSafeSampleUrl(sampleUrl) : null;
     if (safeUrl && typeof fetch !== 'undefined') {
       const buffer = await loadCueSampleBuffer(safeUrl, ctx);
       if (buffer) {
+        if (resumePromise) await resumePromise;
         playBuffer(buffer, normVol, ctx);
         return;
       }

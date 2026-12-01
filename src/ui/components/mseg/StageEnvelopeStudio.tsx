@@ -13,7 +13,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { ThemeContext } from '../../theme/ThemeProvider';
-import { useModalDialog } from '../../hooks/useModalDialog';
+import { useBackDismiss, useModalDialog } from '../../hooks/useModalDialog';
 import type {
   CurveControlPoint,
   SingleStageCurve,
@@ -120,6 +120,11 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
   const [newPresetName, setNewPresetName] = useState<string>('');
   const [isRenaming, setIsRenaming] = useState<boolean>(false);
   const [renameValue, setRenameValue] = useState<string>('');
+  useBackDismiss(isOpen && isRenaming, () => setIsRenaming(false));
+  useBackDismiss(isOpen && isSavingNew, () => {
+    setIsSavingNew(false);
+    setNewPresetName('');
+  });
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -130,6 +135,8 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
     if (!isOpen) {
       setActionNotice(null);
       setSaveError(null);
+      setIsRenaming(false);
+      setIsSavingNew(false);
       return;
     }
     if (!actionNotice) return;
@@ -744,6 +751,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                       value={renameValue}
                       onChange={e => setRenameValue(e.target.value)}
                       placeholder="新名称..."
+                      data-escape-intercept="true"
                       className={`h-7 px-2 text-xs w-28 rounded-lg focus:outline-none focus:border-sky-500 ${
                         isDark
                           ? 'bg-neutral-950 border border-neutral-700 text-slate-100'
@@ -752,7 +760,11 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                       autoFocus
                       onKeyDown={e => {
                         if (e.key === 'Enter') handleConfirmRename();
-                        if (e.key === 'Escape') setIsRenaming(false);
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setIsRenaming(false);
+                        }
                       }}
                     />
                     <button
@@ -847,6 +859,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                   value={newPresetName}
                   onChange={e => setNewPresetName(e.target.value)}
                   placeholder="预设名称..."
+                  data-escape-intercept="true"
                   className={`h-7 px-2 text-xs w-28 rounded-lg focus:outline-none focus:border-sky-500 ${
                     isDark
                       ? 'bg-neutral-950 border border-neutral-700 text-slate-100'
@@ -855,7 +868,11 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                   autoFocus
                   onKeyDown={e => {
                     if (e.key === 'Enter') handleSaveNewPreset();
-                    if (e.key === 'Escape') setIsSavingNew(false);
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setIsSavingNew(false);
+                    }
                   }}
                 />
                 <button

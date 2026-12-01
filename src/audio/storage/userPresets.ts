@@ -8,11 +8,13 @@
  */
 
 import { SoundPreset, migratePreset, getSoundPresetById, DEFAULT_SOUND_PRESET_ID } from '../presets/soundPresets';
-import { DEFAULT_PARTICLE_PARAMS, DEFAULT_LFO1_PARAMS, DEFAULT_LFO2_PARAMS, DEFAULT_SOURCE_ROUTES, DEFAULT_LANE_A_ORDER, DEFAULT_LANE_B_ORDER, EFFECT_MODULE_RULES, getEffectModuleType, getDefaultEffectParams } from '../../types/audio';
+import { DEFAULT_PARTICLE_PARAMS, DEFAULT_LFO1_PARAMS, DEFAULT_LFO2_PARAMS, DEFAULT_SOURCE_ROUTES, DEFAULT_LANE_A_ORDER, DEFAULT_LANE_B_ORDER, EFFECT_MODULE_RULES, getEffectModuleType, getDefaultEffectParams, getSoundSourceType } from '../../types/audio';
 import { isRecord, MAX_USER_PRESETS, readStoredJson, requireStoredJson, writeStoredJson } from './safeStorage';
 import { BREATH_STAGES, sanitizeBreathCurveData } from './curveValidation';
 
 const STORAGE_KEY = 'synhale_user_presets_v1';
+const CLONED_SOURCE_ID_RE = /^(oscA|granular|oscB|drone|ambient)_[1-9]\d*$/;
+const BASE_SOURCE_ID_SET = new Set(['oscA', 'granular', 'oscB', 'drone', 'ambient']);
 
 /**
  * Recursively removes prototype pollution keys (__proto__, constructor, prototype)
@@ -95,6 +97,44 @@ function sanitizePreset(raw: unknown): SoundPreset | null {
       oscB: { ...defaults.channelStrip.oscB, noiseType: 'pink' },
       granular: { ...defaults.channelStrip.granular, bypass: true }
     });
+    const sourceDefaults: Record<string, object> = {
+      oscA: { ...defaults.channelStrip.oscA, particles: DEFAULT_PARTICLE_PARAMS },
+      oscB: { ...defaults.channelStrip.oscB, noiseType: 'pink' },
+      drone: { ...defaults.channelStrip.drone },
+      granular: { ...defaults.channelStrip.granular, bypass: true },
+      ambient: { ...defaults.channelStrip.ambient }
+    };
+    const rawSourceInstances = isRecord(channelStrip.instances) ? channelStrip.instances : null;
+    if (rawSourceInstances) {
+      const cleanInstances: Record<string, any> = {};
+      for (const [srcId, instVal] of Object.entries(rawSourceInstances).slice(0, 32)) {
+        if (!CLONED_SOURCE_ID_RE.test(srcId) || !isRecord(instVal)) continue;
+        const srcType = getSoundSourceType(srcId);
+        cleanInstances[srcId] = repairShape(instVal, sourceDefaults[srcType]);
+        if (Object.keys(cleanInstances).length >= 16) break;
+      }
+      if (Object.keys(cleanInstances).length > 0) {
+        channelStrip.instances = cleanInstances;
+      } else {
+        delete channelStrip.instances;
+      }
+    } else {
+      delete channelStrip.instances;
+    }
+    if (Array.isArray(channelStrip.sourceOrder)) {
+      const allowedIds = new Set([...BASE_SOURCE_ID_SET, ...Object.keys(channelStrip.instances || {})]);
+      const cleanedOrder = [...new Set(
+        channelStrip.sourceOrder.filter((id): id is string => typeof id === 'string' && allowedIds.has(id))
+      )];
+      for (const instId of Object.keys(channelStrip.instances || {})) {
+        if (!cleanedOrder.includes(instId)) cleanedOrder.push(instId);
+      }
+      if (cleanedOrder.length > 0) {
+        channelStrip.sourceOrder = cleanedOrder;
+      } else {
+        delete channelStrip.sourceOrder;
+      }
+    }
     const effects = repairShape(sanitizeObjectDeep(raw.effects), {
       ...defaults.effects,
       lfo1: { ...DEFAULT_LFO1_PARAMS, ...defaults.effects.lfo1 },
@@ -102,9 +142,17 @@ function sanitizePreset(raw: unknown): SoundPreset | null {
       masterPan: 0, busMix: 0.5, busLevelA: 1, busLevelB: 1
     });
     const routes = isRecord(effects.sourceRoutes) ? effects.sourceRoutes : {};
-    effects.sourceRoutes = Object.fromEntries(Object.entries(DEFAULT_SOURCE_ROUTES).map(([source, lane]) => [
-      source, ['laneA', 'laneB', 'thru'].includes(String(routes[source])) ? routes[source] : lane
-    ]));
+    const sanitizedRoutes: Record<string, string> = Object.fromEntries(
+      Object.entries(DEFAULT_SOURCE_ROUTES).map(([source, lane]) => [
+        source, ['laneA', 'laneB', 'thru'].includes(String(routes[source])) ? String(routes[source]) : lane
+      ])
+    );
+    for (const [srcId, lane] of Object.entries(routes).slice(0, 32)) {
+      if (CLONED_SOURCE_ID_RE.test(srcId) && ['laneA', 'laneB', 'thru'].includes(String(lane))) {
+        sanitizedRoutes[srcId] = String(lane);
+      }
+    }
+    effects.sourceRoutes = sanitizedRoutes;
     const used = new Set<string>();
     const orders = [effects.laneAOrder, effects.laneBOrder].map((order, lane) => {
       const candidates = Array.isArray(order) ? order : lane === 0 ? DEFAULT_LANE_A_ORDER : DEFAULT_LANE_B_ORDER;

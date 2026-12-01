@@ -143,6 +143,65 @@ export function calculateOrganicLuminance(
   }
 }
 
+function writeOrganicBloom(
+  stage: BreathStage,
+  luminance: number,
+  isDarkTheme: boolean,
+  out: { blur: number; alpha: number }
+): { blur: number; alpha: number } {
+  const safeLum = Math.max(0.0, Math.min(1.0, Number.isFinite(luminance) ? luminance : 0.5));
+
+  if (isDarkTheme) {
+    switch (stage) {
+      case 'inhale':
+        out.blur = 10.0 * safeLum;
+        out.alpha = 0.10 + 0.15 * safeLum;
+        break;
+      case 'holdIn':
+        out.blur = 8.0 + 6.0 * safeLum;
+        out.alpha = 0.22 + 0.12 * safeLum;
+        break;
+      case 'exhale':
+        out.blur = 8.0 * safeLum;
+        out.alpha = 0.08 + 0.14 * safeLum;
+        break;
+      case 'holdOut':
+        out.blur = 1.0;
+        out.alpha = 0.05;
+        break;
+      default:
+        out.blur = 4.0 * safeLum;
+        out.alpha = 0.10;
+        break;
+    }
+  } else {
+    // Light theme: crisp subtle obsidian ambient occlusion shadow
+    switch (stage) {
+      case 'inhale':
+        out.blur = 4.0 * safeLum;
+        out.alpha = 0.05 + 0.08 * safeLum;
+        break;
+      case 'holdIn':
+        out.blur = 5.0 + 3.0 * safeLum;
+        out.alpha = 0.10 + 0.06 * safeLum;
+        break;
+      case 'exhale':
+        out.blur = 4.0 * safeLum;
+        out.alpha = 0.04 + 0.07 * safeLum;
+        break;
+      case 'holdOut':
+        out.blur = 0.5;
+        out.alpha = 0.03;
+        break;
+      default:
+        out.blur = 2.0 * safeLum;
+        out.alpha = 0.05;
+        break;
+    }
+  }
+  return out;
+}
+
 /**
  * Evaluates monochrome glow bloom blur and alpha.
  * Strictly monochrome: no color tinting.
@@ -152,66 +211,8 @@ export function calculateOrganicBloom(
   luminance: number,
   isDarkTheme: boolean
 ): { blur: number; alpha: number } {
-  const safeLum = Math.max(0.0, Math.min(1.0, Number.isFinite(luminance) ? luminance : 0.5));
-
-  if (isDarkTheme) {
-    switch (stage) {
-      case 'inhale':
-        return {
-          blur: 10.0 * safeLum,
-          alpha: 0.10 + 0.15 * safeLum
-        };
-      case 'holdIn':
-        return {
-          blur: 8.0 + 6.0 * safeLum,
-          alpha: 0.22 + 0.12 * safeLum
-        };
-      case 'exhale':
-        return {
-          blur: 8.0 * safeLum,
-          alpha: 0.08 + 0.14 * safeLum
-        };
-      case 'holdOut':
-        return {
-          blur: 1.0,
-          alpha: 0.05
-        };
-      default:
-        return {
-          blur: 4.0 * safeLum,
-          alpha: 0.10
-        };
-    }
-  } else {
-    // Light theme: crisp subtle obsidian ambient occlusion shadow
-    switch (stage) {
-      case 'inhale':
-        return {
-          blur: 4.0 * safeLum,
-          alpha: 0.05 + 0.08 * safeLum
-        };
-      case 'holdIn':
-        return {
-          blur: 5.0 + 3.0 * safeLum,
-          alpha: 0.10 + 0.06 * safeLum
-        };
-      case 'exhale':
-        return {
-          blur: 4.0 * safeLum,
-          alpha: 0.04 + 0.07 * safeLum
-        };
-      case 'holdOut':
-        return {
-          blur: 0.5,
-          alpha: 0.03
-        };
-      default:
-        return {
-          blur: 2.0 * safeLum,
-          alpha: 0.05
-        };
-    }
-  }
+  const out = { blur: 0, alpha: 0 };
+  return writeOrganicBloom(stage, luminance, isDarkTheme, out);
 }
 
 /**
@@ -436,6 +437,8 @@ export function calculateWaveDrift(
   return (safeTime * 0.75) + phasePush;
 }
 
+const REUSED_BLOOM = { blur: 0, alpha: 0 };
+
 /**
  * Master evaluation function for organic breath motion metrics.
  */
@@ -448,10 +451,14 @@ export function evaluateOrganicBreathMotion(
   oscBActivity = 0,
   isDarkTheme = true
 ): OrganicMotionMetrics {
+  CURRENT_EVAL_STAGE = stage;
+  CURRENT_EVAL_STAGE_PROGRESS = stageProgress;
+  CURRENT_EVAL_TIME = time;
+
   const macro = calculateOrganicMacro(stage, stageProgress, breathMacro, time);
   const scale = 1.0 + 0.4 * macro;
   const luminance = calculateOrganicLuminance(stage, stageProgress, macro, time);
-  const bloom = calculateOrganicBloom(stage, luminance, isDarkTheme);
+  const bloom = writeOrganicBloom(stage, luminance, isDarkTheme, REUSED_BLOOM);
   const audioTremor = calculateAudioTremor(oscAActivity, oscBActivity, time);
 
   const velocity = calculateKineticVelocity(stage, stageProgress, time);

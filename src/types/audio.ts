@@ -697,7 +697,8 @@ export interface AudioEngineApi {
   reorderLaneEffects?(lane: 'laneA' | 'laneB', order: string[]): void;
   moveEffectBetweenLanes?(effectId: string, targetLane: 'laneA' | 'laneB'): void;
   addEffectToLane?(lane: 'laneA' | 'laneB', effectId: string, index?: number): void;
-  removeEffectFromLane?(lane: 'laneA' | 'laneB', effectId: string): void;
+  removeEffectFromLane?(lane: 'laneA' | 'laneB', effectId: string, options?: { preserveState?: boolean }): void;
+  disposeEffectInstance?(effectId: string): void;
   reorderEffects?(order: string[]): void;
   getEffectOrder?(): string[];
   addSoundSource?(sourceId: string, type: SoundSourceType, initialParams?: any, targetLane?: LaneId): void;
@@ -804,14 +805,15 @@ export function validateAddEffectToLane(
   moduleType: EffectModuleType,
   targetLane: 'laneA' | 'laneB',
   laneAOrder: string[],
-  laneBOrder: string[]
+  laneBOrder: string[],
+  stagedEffectIds: string[] = []
 ): { allowed: boolean; reason?: string } {
   const rule = EFFECT_MODULE_RULES[moduleType];
   if (!rule) return { allowed: false, reason: '未知模块' };
 
   const targetOrder = targetLane === 'laneA' ? laneAOrder : laneBOrder;
   const currentCountInLane = targetOrder.filter(id => getEffectModuleType(id) === moduleType).length;
-  const totalCountGlobal = [...laneAOrder, ...laneBOrder].filter(id => getEffectModuleType(id) === moduleType).length;
+  const totalCountGlobal = [...laneAOrder, ...laneBOrder, ...stagedEffectIds].filter(id => getEffectModuleType(id) === moduleType).length;
 
   if (rule.isSingleton && totalCountGlobal >= 1) {
     return { allowed: false, reason: '全局唯一模块（已在轨）' };

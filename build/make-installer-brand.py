@@ -10,9 +10,10 @@ Design: Synhale dark canvas (#0a0b0d) + sky accent (#0ea5e9) from
 src/ui/theme/tokens.ts. No version text — bitmaps are version-agnostic
 so they never need regeneration per release.
 """
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = r"X:\AI project\Synhale2"
+ROOT = Path(__file__).resolve().parent.parent
 CANVAS = (10, 11, 13)       # tokens canvasBg #0a0b0d
 CANVAS_RAISED = (18, 20, 26) # #12141a
 SKY = (14, 165, 233)        # accent sky-500 #0ea5e9
@@ -43,7 +44,7 @@ def vertical_gradient(size, top, bottom):
 
 
 def paste_logo(img, cx, cy, size):
-    logo = Image.open(ROOT + r"\public\icons\synhale-256.png").convert("RGBA")
+    logo = Image.open(ROOT / "public" / "icons" / "synhale-256.png").convert("RGBA")
     logo = logo.resize((size, size), Image.LANCZOS)
     # composite onto solid background so the BMP has no alpha
     img.paste(logo, (cx - size // 2, cy - size // 2), logo)
@@ -76,8 +77,8 @@ def make_sidebar():
     # accent underline
     d.line([(W // 2 - 22, 214), (W // 2 + 22, 214)], fill=SKY, width=2)
 
-    img.save(ROOT + r"\build\installerSidebar.bmp", "BMP")
-    img.save(ROOT + r"\build\uninstallerSidebar.bmp", "BMP")
+    img.save(ROOT / "build" / "installerSidebar.bmp", "BMP")
+    img.save(ROOT / "build" / "uninstallerSidebar.bmp", "BMP")
 
 
 def make_header():
@@ -88,7 +89,7 @@ def make_header():
     d.rectangle([(0, H - 3), (W, H)], fill=SKY)
     # small brand mark, right side
     paste_logo(img, W - 26, H // 2 - 1, 32)
-    img.save(ROOT + r"\build\installerHeader.bmp", "BMP")
+    img.save(ROOT / "build" / "installerHeader.bmp", "BMP")
 
 
 if __name__ == "__main__":

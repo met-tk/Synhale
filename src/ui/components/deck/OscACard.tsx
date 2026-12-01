@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, Power, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Activity, ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   ChannelStripParams,
   DeepPartial,
@@ -18,9 +18,9 @@ import { WavetableVisualizer } from './WavetableVisualizer';
 import { MULTI_FRAME_WAVETABLES } from '../../../audio/dsp/wavetableData';
 import {
   CHORD_TYPE_OPTIONS,
-  WARP_MODE_OPTIONS,
-  SourceRouteSelector
+  WARP_MODE_OPTIONS
 } from './HardwareDeck';
+import { SourceCardShell, getSourceCardThemeClasses } from './SourceCardShell';
 
 export interface OscACardProps {
   sourceId: string;
@@ -60,6 +60,7 @@ export const OscACard: React.FC<OscACardProps> = ({
 }) => {
   const isInstance = sourceId.includes('_');
   const instanceSuffix = isInstance ? ` #${sourceId.split('_')[1]}` : '';
+  const modId = (suffix: string) => (isInstance ? `${sourceId}-${suffix}` : `osca-${suffix}`);
   const typeName = 'OSC A Wavetable';
   const typeCn = isInstance ? '波表振荡器 (克隆通道)' : '波表振荡器';
 
@@ -90,81 +91,29 @@ export const OscACard: React.FC<OscACardProps> = ({
   const instWavetable = MULTI_FRAME_WAVETABLES[instTableIndex] ?? MULTI_FRAME_WAVETABLES[0];
   const route = activeSourceRoutes[sourceId] ?? 'laneA';
 
-  const cardContainerClass = isDark ? 'border-neutral-800 bg-[#07080c]/90' : 'border-neutral-200 bg-white/90 shadow-sm';
-  const cardHeaderBorderClass = isDark ? 'border-neutral-800/80' : 'border-neutral-200';
-  const cardTitleClass = isDark ? 'text-slate-200' : 'text-neutral-800';
-  const cardSubTitleClass = isDark ? 'text-slate-400' : 'text-neutral-500';
-  const innerCardClass = isDark ? 'bg-neutral-900/50 border-neutral-800/80' : 'bg-neutral-50/80 border-neutral-200';
-  const faderBayClass = isDark ? 'border-neutral-800/80 bg-neutral-900/40' : 'border-neutral-200 bg-neutral-50';
-
-  const getPowerButtonClass = (bypass: boolean) =>
-    `p-1.5 rounded transition-colors ${
-      isDark
-        ? bypass
-          ? 'bg-neutral-900 text-slate-500 border border-neutral-800 hover:text-slate-300'
-          : 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-900/60'
-        : bypass
-        ? 'bg-neutral-100 text-neutral-400 border border-neutral-300 hover:text-neutral-600'
-        : 'bg-emerald-50 text-emerald-600 border border-emerald-300 hover:bg-emerald-100'
-    }`;
+  const { innerCardClass, faderBayClass } = getSourceCardThemeClasses(isDark);
 
   return (
-    <div
-      key={sourceId}
-      data-testid={`sound-source-${sourceId}`}
-      className={`relative rounded-lg border p-3 transition-opacity overflow-hidden ${cardContainerClass} ${
-        isBypass ? 'opacity-40' : 'opacity-100'
-      } ${
-        draggingItem?.sourceId === sourceId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
-      }`}
+    <SourceCardShell
+      sourceId={sourceId}
+      sourceType="oscA"
+      typeName={typeName}
+      instanceSuffix={instanceSuffix}
+      typeCn={typeCn}
+      sourceLabel={isInstance ? `OSC A #${sourceId.split('_')[1]}` : 'OSC A'}
+      bypassAriaLabel={isInstance ? `${typeName}${instanceSuffix} Bypass` : 'OSC A Bypass'}
+      icon={<Activity size={14} strokeWidth={1.5} className="text-sky-400" />}
+      route={route}
+      isBypass={isBypass}
+      isDark={isDark}
+      draggingItem={draggingItem}
+      onSourceRouteChange={onSourceRouteChange}
+      onSourceDragStart={onSourceDragStart}
+      onSourceTapLift={onSourceTapLift}
+      onDragEnd={onDragEnd}
+      onToggleBypass={() => updateOscA({ bypass: !isBypass })}
+      className="overflow-hidden"
     >
-      {/* Strip Header */}
-      <div
-        draggable={true}
-        onDragStart={onSourceDragStart(sourceId, 'oscA', `${typeName}${instanceSuffix}`)}
-        onDragEnd={onDragEnd}
-        onClick={onSourceTapLift?.(sourceId, 'oscA', `${typeName}${instanceSuffix}`)}
-        title="拖至上方复制或删除"
-        className={`flex items-center justify-between mb-3 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
-      >
-        <div className="flex items-center gap-2">
-          <Activity size={14} strokeWidth={1.5} className="text-sky-400" />
-          <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
-            {typeName}{instanceSuffix}
-          </span>
-          <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
-            {typeCn}
-          </span>
-          {/* Active LED */}
-          <div
-            aria-hidden="true"
-            className={`w-2 h-2 rounded-full ${
-              isBypass ? 'bg-slate-700' : 'bg-emerald-500'
-            }`}
-          />
-        </div>
-
-        <div className="flex items-center gap-2" onMouseDown={e => e.stopPropagation()}>
-          {/* Source Route Capsule Selector */}
-          <SourceRouteSelector
-            sourceId={sourceId as SoundSourceId}
-            sourceLabel={isInstance ? `OSC A #${sourceId.split('_')[1]}` : 'OSC A'}
-            currentLane={route}
-            onChange={onSourceRouteChange}
-            isDark={isDark}
-          />
-
-          {/* Bypass Toggle */}
-          <button
-            type="button"
-            onClick={() => updateOscA({ bypass: !isBypass })}
-            aria-label={isInstance ? `${typeName}${instanceSuffix} Bypass` : 'OSC A Bypass'}
-            className={getPowerButtonClass(isBypass)}
-          >
-            <Power size={12} strokeWidth={1.5} />
-          </button>
-        </div>
-      </div>
 
       {/* Visualizer & Wavetable Selector Banner */}
       <div className={`mb-3 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 p-2.5 rounded-lg border overflow-hidden ${innerCardClass}`}>
@@ -225,11 +174,11 @@ export const OscACard: React.FC<OscACardProps> = ({
             tableIndex={instTableIndex}
             sliceIndex={instWavetable.sliceIndices[0]}
             wtPosition={oscAParams.wtPosition ?? 0}
-            liveWtPosition={(oscAParams.wtPosition ?? 0) + computeLiveModOffset('osca-wt-pos')}
+            liveWtPosition={(oscAParams.wtPosition ?? 0) + computeLiveModOffset(modId('wt-pos'))}
             morph={oscAParams.morphDepth ?? 0.7}
-            liveMorph={Math.max(0, Math.min(1, (oscAParams.morphDepth ?? 0.7) + computeLiveModOffset('osca-morph')))}
+            liveMorph={Math.max(0, Math.min(1, (oscAParams.morphDepth ?? 0.7) + computeLiveModOffset(modId('morph'))))}
             harmonics={oscAParams.harmonics ?? 0.8}
-            liveHarmonics={Math.max(0, Math.min(1, (oscAParams.harmonics ?? 0.8) + computeLiveModOffset('osca-harmonics')))}
+            liveHarmonics={Math.max(0, Math.min(1, (oscAParams.harmonics ?? 0.8) + computeLiveModOffset(modId('harmonics'))))}
             width={180}
             height={54}
             defaultViewMode="3d"
@@ -323,10 +272,7 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="Oct"
                 formatValue={v => `${v > 0 ? '+' : ''}${Math.round(v)} Oct`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-octave']}
-                liveModOffset={computeLiveModOffset('osca-octave')}
                 onChange={val => updateOscA({ octave: Math.round(val) })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-octave', label: 'OSC A Octave' })}
               />
 
               {/* 2. SEMI */}
@@ -342,10 +288,7 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="st"
                 formatValue={v => `${v > 0 ? '+' : ''}${Math.round(v)} st`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-semi']}
-                liveModOffset={computeLiveModOffset('osca-semi')}
                 onChange={val => updateOscA({ semi: Math.round(val) })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-semi', label: 'OSC A Semitone' })}
               />
 
               {/* 3. FINE (Matches Detune test) */}
@@ -361,10 +304,10 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="c"
                 formatValue={v => `${v > 0 ? '+' : ''}${Math.round(v)} c`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-detune']}
-                liveModOffset={computeLiveModOffset('osca-detune')}
+                assignedModulation={modulationRoutes[modId('detune')]}
+                liveModOffset={computeLiveModOffset(modId('detune'))}
                 onChange={val => updateOscA({ fine: Math.round(val), detune: Math.round(val) })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-detune', label: 'OSC A Fine Detune' })}
+                onLongPress={() => setActiveModTarget({ id: modId('detune'), label: `OSC A${instanceSuffix} Fine Detune` })}
               />
 
               {/* 4. WT POS */}
@@ -379,10 +322,10 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="%"
                 formatValue={v => `${Math.round(v * 100)}%`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-wt-pos']}
-                liveModOffset={computeLiveModOffset('osca-wt-pos')}
+                assignedModulation={modulationRoutes[modId('wt-pos')]}
+                liveModOffset={computeLiveModOffset(modId('wt-pos'))}
                 onChange={val => updateOscA({ wtPosition: val, morphDepth: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-wt-pos', label: 'OSC A WT Position' })}
+                onLongPress={() => setActiveModTarget({ id: modId('wt-pos'), label: `OSC A${instanceSuffix} WT Position` })}
               />
 
               {/* 5. WARP (With compact mode switcher) */}
@@ -418,10 +361,10 @@ export const OscACard: React.FC<OscACardProps> = ({
                   unit="%"
                   formatValue={v => `${Math.round(v * 100)}%`}
                   breathStage={breathStage}
-                  assignedModulation={modulationRoutes['osca-warp']}
-                  liveModOffset={computeLiveModOffset('osca-warp')}
+                  assignedModulation={modulationRoutes[modId('warp')]}
+                  liveModOffset={computeLiveModOffset(modId('warp'))}
                   onChange={val => updateOscA({ warp: val })}
-                  onLongPress={() => setActiveModTarget({ id: 'osca-warp', label: 'OSC A Warp Shaping' })}
+                  onLongPress={() => setActiveModTarget({ id: modId('warp'), label: `OSC A${instanceSuffix} Warp Shaping` })}
                 />
               </div>
 
@@ -437,10 +380,7 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="°"
                 formatValue={v => `${Math.round(v)}°`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-phase']}
-                liveModOffset={computeLiveModOffset('osca-phase')}
                 onChange={val => updateOscA({ phase: Math.round(val) })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-phase', label: 'OSC A Initial Phase' })}
               />
 
               {/* 7. RAND */}
@@ -455,10 +395,7 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="%"
                 formatValue={v => `${Math.round(v * 100)}%`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-phase-rand']}
-                liveModOffset={computeLiveModOffset('osca-phase-rand')}
                 onChange={val => updateOscA({ phaseRand: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-phase-rand', label: 'OSC A Phase Randomization' })}
               />
 
               {/* 8. HARM (Matches Harmonics test) */}
@@ -473,10 +410,10 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="%"
                 formatValue={v => `${Math.round(v * 100)}%`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-harmonics']}
-                liveModOffset={computeLiveModOffset('osca-harmonics')}
+                assignedModulation={modulationRoutes[modId('harmonics')]}
+                liveModOffset={computeLiveModOffset(modId('harmonics'))}
                 onChange={val => updateOscA({ harmonics: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-harmonics', label: 'OSC A Harmonics' })}
+                onLongPress={() => setActiveModTarget({ id: modId('harmonics'), label: `OSC A${instanceSuffix} Harmonics` })}
               />
             </div>
           </div>
@@ -501,10 +438,10 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="%"
                 formatValue={v => `${Math.round(v * 100)}%`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-gain']}
-                liveModOffset={computeLiveModOffset('osca-gain')}
+                assignedModulation={modulationRoutes[modId('gain')]}
+                liveModOffset={computeLiveModOffset(modId('gain'))}
                 onChange={val => updateOscA({ gain: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-gain', label: 'OSC A Level' })}
+                onLongPress={() => setActiveModTarget({ id: modId('gain'), label: `OSC A${instanceSuffix} Level` })}
               />
 
               {/* 2. PAN */}
@@ -520,10 +457,10 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="%"
                 formatValue={v => (Math.abs(v) < 0.02 ? 'C' : v < 0 ? `L${Math.round(-v * 100)}%` : `R${Math.round(v * 100)}%`)}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-pan']}
-                liveModOffset={computeLiveModOffset('osca-pan')}
+                assignedModulation={modulationRoutes[modId('pan')]}
+                liveModOffset={computeLiveModOffset(modId('pan'))}
                 onChange={val => updateOscA({ pan: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-pan', label: 'OSC A Pan' })}
+                onLongPress={() => setActiveModTarget({ id: modId('pan'), label: `OSC A${instanceSuffix} Pan` })}
               />
 
               {/* 3. UNISON */}
@@ -538,28 +475,25 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="%"
                 formatValue={v => `${Math.round(v * 100)}%`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-unison']}
-                liveModOffset={computeLiveModOffset('osca-unison')}
                 onChange={val => updateOscA({ unison: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-unison', label: 'OSC A Unison' })}
               />
 
               {/* 4. DETUNE */}
               <Knob
-                id={isInstance ? `${sourceId}-detune-mod` : "osca-detune"}
+                id={isInstance ? `${sourceId}-unison-detune` : "osca-unison-detune"}
                 label="DETUNE"
                 ariaLabel="Osc A Unison Detune"
-                value={oscAParams.detune ?? 0.25}
+                value={oscAParams.unisonDetune ?? 0.25}
                 min={0}
                 max={1}
                 step={0.01}
                 unit="%"
                 formatValue={v => `${Math.round(v * 100)}%`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-detune']}
-                liveModOffset={computeLiveModOffset('osca-detune')}
-                onChange={val => updateOscA({ detune: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-detune', label: 'OSC A Detune' })}
+                assignedModulation={modulationRoutes[modId('unison-detune')]}
+                liveModOffset={computeLiveModOffset(modId('unison-detune'))}
+                onChange={val => updateOscA({ unisonDetune: val })}
+                onLongPress={() => setActiveModTarget({ id: modId('unison-detune'), label: `OSC A${instanceSuffix} Unison Detune` })}
               />
 
               {/* 5. BLEND */}
@@ -574,10 +508,7 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="%"
                 formatValue={v => `${Math.round(v * 100)}%`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-blend']}
-                liveModOffset={computeLiveModOffset('osca-blend')}
                 onChange={val => updateOscA({ blend: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-blend', label: 'OSC A Blend' })}
               />
 
               {/* 6. SPREAD */}
@@ -592,10 +523,7 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="%"
                 formatValue={v => `${Math.round(v * 100)}%`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-spread']}
-                liveModOffset={computeLiveModOffset('osca-spread')}
                 onChange={val => updateOscA({ spread: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-spread', label: 'OSC A Stereo Spread' })}
               />
 
               {/* 7. SUB */}
@@ -610,10 +538,7 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="%"
                 formatValue={v => `${Math.round(v * 100)}%`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-sub']}
-                liveModOffset={computeLiveModOffset('osca-sub')}
                 onChange={val => updateOscA({ subGain: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-sub', label: 'OSC A Sub Gain' })}
               />
 
               {/* 8. WARMTH */}
@@ -628,10 +553,7 @@ export const OscACard: React.FC<OscACardProps> = ({
                 unit="%"
                 formatValue={v => `${Math.round(v * 100)}%`}
                 breathStage={breathStage}
-                assignedModulation={modulationRoutes['osca-warmth']}
-                liveModOffset={computeLiveModOffset('osca-warmth')}
                 onChange={val => updateOscA({ warmth: val })}
-                onLongPress={() => setActiveModTarget({ id: 'osca-warmth', label: 'OSC A Warmth' })}
               />
             </div>
           </div>
@@ -640,22 +562,22 @@ export const OscACard: React.FC<OscACardProps> = ({
         {/* Right: Dedicated Channel Level Fader Strip (Unified 4-Track Architecture) */}
         <div className={`flex sm:flex-col items-center justify-center p-2 rounded-lg min-w-[76px] self-stretch border ${faderBayClass}`}>
           <BipolarFader
-            id={isInstance ? `${sourceId}-gain` : "osca-gain"}
+            id={isInstance ? `${sourceId}-level-fader` : "osca-level-fader"}
             label="Level"
             value={oscAParams.gain}
             min={0}
             max={1}
             bipolar={false}
             height={180}
-            assignedModulation={modulationRoutes['osca-gain']}
-            liveModOffset={computeLiveModOffset('osca-gain')}
+            assignedModulation={modulationRoutes[modId('gain')]}
+            liveModOffset={computeLiveModOffset(modId('gain'))}
             onChange={val => updateOscA({ gain: val })}
             onLongPress={() =>
-              setActiveModTarget({ id: 'osca-gain', label: 'OSC A Level' })
+              setActiveModTarget({ id: modId('gain'), label: `OSC A${instanceSuffix} Level` })
             }
           />
         </div>
       </div>
-    </div>
+    </SourceCardShell>
   );
 };

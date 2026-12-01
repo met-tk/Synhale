@@ -135,6 +135,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleResetDefaults = () => {
     onCueSettingsChange(DEFAULT_CUE_SETTINGS);
+    onIndicatorOpacityChange?.(DEFAULT_INDICATOR_OPACITY);
+    onIndicatorPrecisionChange?.(DEFAULT_INDICATOR_PRECISION);
     onCycleTrackerSettingsChange?.(DEFAULT_CYCLE_TRACKER_SETTINGS);
     onDeckScaleChange?.(DEFAULT_DECK_SCALE);
   };

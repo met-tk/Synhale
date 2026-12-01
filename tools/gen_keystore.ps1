@@ -44,47 +44,68 @@ if (-not $keytool) {
 if (-not $keytool) { Write-Error 'keytool.exe not found on this system.'; exit 1 }
 Write-Host "[ok] using keytool: $keytool"
 
-$alphabet = (48..57) + (65..90) + (97..122)
-$pass = -join ($alphabet | Get-Random -Count 40 | ForEach-Object { [char]$_ })
+$alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'.ToCharArray()
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$chars = New-Object char[] 40
+$byteBuf = New-Object byte[] 1
+try {
+    for ($i = 0; $i -lt $chars.Length; $i++) {
+        # Rejection sampling below 248 (62 * 4) prevents modulo bias over the 62-char alphabet.
+        do {
+            $rng.GetBytes($byteBuf)
+            $b = $byteBuf[0]
+        } while ($b -ge 248)
+        $chars[$i] = $alphabet[$b % $alphabet.Length]
+    }
+    $pass = -join $chars
+} finally {
+    [Array]::Clear($chars, 0, $chars.Length)
+    [Array]::Clear($byteBuf, 0, $byteBuf.Length)
+    $rng.Dispose()
+}
 
 # keytool writes progress to stderr; PowerShell 5 with
 # $ErrorActionPreference='Stop' promotes any stderr line into a terminating
 # NativeCommandError. Locally downgrade to Continue around the native call
 # and trust the process exit code instead.
 $prevEap = $ErrorActionPreference
-$ErrorActionPreference = 'Continue'
-& $keytool -genkeypair -v `
-    -keystore $ksPath -alias synhale `
-    -keyalg RSA -keysize 2048 -validity 10950 `
-    -storepass $pass -keypass $pass `
-    -dname "CN=Synhale, OU=Mobile, O=Synhale, L=Beijing, ST=Beijing, C=CN" `
-    2>$null | Out-Null
-$exit = $LASTEXITCODE
-$ErrorActionPreference = $prevEap
+$exit = 1
+try {
+    $ErrorActionPreference = 'Continue'
+    & $keytool -genkeypair -v `
+        -keystore $ksPath -alias synhale `
+        -keyalg RSA -keysize 2048 -validity 10950 `
+        -storepass $pass -keypass $pass `
+        -dname "CN=Synhale, OU=Mobile, O=Synhale, L=Beijing, ST=Beijing, C=CN" `
+        2>$null | Out-Null
+    $exit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
 
-if ($exit -ne 0 -or -not (Test-Path $ksPath)) {
-    Write-Error "keytool failed (exit=$exit) or did not produce $ksPath"
-    exit 1
-}
+    if ($exit -ne 0 -or -not (Test-Path $ksPath)) {
+        Write-Error "keytool failed (exit=$exit) or did not produce $ksPath"
+        exit 1
+    }
 
-# Persist credentials to a local properties file consumed by build.gradle.
-# This file is excluded from VCS via android/.gitignore.
-@"
+    # Persist credentials to a local properties file consumed by build.gradle.
+    # This file is excluded from VCS via android/.gitignore.
+    @"
 storeFile=synhale-release.jks
 storePassword=$pass
 keyAlias=synhale
 keyPassword=$pass
 "@ | Out-File -FilePath $props -Encoding ascii -NoNewline
 
-# Make sure the credential file is ignored by git.
-$gitignore = Join-Path $android '.gitignore'
-$entry = 'keystore.properties'
-$existing = if (Test-Path $gitignore) { Get-Content $gitignore -Raw } else { '' }
-if ($existing -notmatch [regex]::Escape($entry)) {
-    Add-Content -Path $gitignore -Value "`r`n# Release signing credentials (local only)`r`n$entry`r`n*.jks"
+    # Make sure the credential file is ignored by git.
+    $gitignore = Join-Path $android '.gitignore'
+    $entry = 'keystore.properties'
+    $existing = if (Test-Path $gitignore) { Get-Content $gitignore -Raw } else { '' }
+    if ($existing -notmatch [regex]::Escape($entry)) {
+        Add-Content -Path $gitignore -Value "`r`n# Release signing credentials (local only)`r`n$entry`r`n*.jks"
+    }
+} finally {
+    $ErrorActionPreference = $prevEap
+    # Wipe the password from this process before exiting (including early failure).
+    $pass = $null
 }
-
-# Wipe the password from this process before exiting.
-$pass = $null
 Write-Host "[ok] keystore generated at $ksPath"
 Write-Host "[ok] credentials written to $props (git-ignored, keep it safe)"

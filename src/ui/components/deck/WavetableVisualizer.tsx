@@ -42,6 +42,7 @@ export const WavetableVisualizer: React.FC<WavetableVisualizerProps> = ({
   isDark = true,
   defaultViewMode = '2d'
 }) => {
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [viewMode, setViewMode] = useState<'2d' | '3d'>(defaultViewMode);
 
   // Soft palette accent driving wave strokes and gradient fills
@@ -293,20 +294,20 @@ export const WavetableVisualizer: React.FC<WavetableVisualizerProps> = ({
         preserveAspectRatio="none"
       >
         <defs>
-          <linearGradient id={`wv-grad-${safeIdx}`} x1="0%" y1="0%" x2="100%" y2="0%">
+          <linearGradient id={`${uid}-wv-grad-${safeIdx}`} x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor={wtAccent} />
             <stop offset="50%" stopColor="#34d399" />
             <stop offset="100%" stopColor="#818cf8" />
           </linearGradient>
-          <linearGradient id={`wv-area-${safeIdx}`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <linearGradient id={`${uid}-wv-area-${safeIdx}`} x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stopColor={wtAccent} stopOpacity={isDark ? "0.22" : "0.12"} />
             <stop offset="100%" stopColor={wtAccent} stopOpacity="0.0" />
           </linearGradient>
-          <linearGradient id={`wv-morph-grad-${safeIdx}`} x1="0%" y1="0%" x2="100%" y2="0%">
+          <linearGradient id={`${uid}-wv-morph-grad-${safeIdx}`} x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="#c084fc" stopOpacity="0.9" />
             <stop offset="100%" stopColor="#818cf8" stopOpacity="0.9" />
           </linearGradient>
-          <linearGradient id="wv-3d-active-glow" x1="0%" y1="0%" x2="0%" y2="100%">
+          <linearGradient id={`${uid}-wv-3d-active-glow`} x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stopColor={wtAccent} stopOpacity={isDark ? "0.28" : "0.16"} />
             <stop offset="100%" stopColor={wtAccent} stopOpacity="0.0" />
           </linearGradient>
@@ -352,14 +353,14 @@ export const WavetableVisualizer: React.FC<WavetableVisualizerProps> = ({
             />
 
             {/* Shaded Area under Base Waveform */}
-            {areaD && <path d={areaD} fill={`url(#wv-area-${safeIdx})`} />}
+            {areaD && <path d={areaD} fill={`url(#${uid}-wv-area-${safeIdx})`} />}
 
             {/* 1. Base Waveform Curve */}
             {basePathD && (
               <path
                 d={basePathD}
                 fill="none"
-                stroke={`url(#wv-grad-${safeIdx})`}
+                stroke={`url(#${uid}-wv-grad-${safeIdx})`}
                 strokeWidth={1.75}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -372,7 +373,7 @@ export const WavetableVisualizer: React.FC<WavetableVisualizerProps> = ({
               <path
                 d={morphPathD}
                 fill="none"
-                stroke={`url(#wv-morph-grad-${safeIdx})`}
+                stroke={`url(#${uid}-wv-morph-grad-${safeIdx})`}
                 strokeWidth={1.5}
                 strokeDasharray="3,1.5"
                 strokeLinecap="round"
@@ -391,7 +392,7 @@ export const WavetableVisualizer: React.FC<WavetableVisualizerProps> = ({
                     {/* Active Slice Occlusion and Glow Ribbon */}
                     <path
                       d={s.fillD}
-                      fill="url(#wv-3d-active-glow)"
+                      fill={`url(#${uid}-wv-3d-active-glow)`}
                     />
                     <path
                       d={s.lineD}

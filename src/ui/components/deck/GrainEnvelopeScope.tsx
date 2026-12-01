@@ -39,6 +39,7 @@ export const GrainEnvelopeScope: React.FC<GrainEnvelopeScopeProps> = ({
   height = 120 // 视窗扩充至 120px，提供开阔的专业 DAW 操作空间与吸附手感
 }) => {
   const { isDark } = useTheme();
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [activeDraggingNode, setActiveDraggingNode] = useState<'attack' | 'release' | 'duration' | null>(null);
   const activeDraggingNodeRef = useRef<'attack' | 'release' | 'duration' | null>(null);
@@ -276,13 +277,9 @@ export const GrainEnvelopeScope: React.FC<GrainEnvelopeScopeProps> = ({
     onDurationChange(Number(newDur.toFixed(3)));
   };
 
-  // 释放时长徽标指针捕获
+  // 释放时长徽标指针捕获并统一清理激活拖拽节点
   const handleDurationPointerUp = (e: React.PointerEvent) => {
-    try {
-      (e.target as Element).releasePointerCapture(e.pointerId);
-    } catch {}
-    durationDragRef.current = null;
-    setIsDraggingDuration(false);
+    handlePointerUp(e);
   };
 
   // 键盘方向键步进调节微粒时长
@@ -610,18 +607,18 @@ export const GrainEnvelopeScope: React.FC<GrainEnvelopeScopeProps> = ({
           onPointerCancel={handlePointerUp}
         >
           <defs>
-            <linearGradient id="grain-env-grad-v2" x1="0%" y1="0%" x2="0%" y2="100%">
+            <linearGradient id={`${uid}-grain-env-grad-v2`} x1="0%" y1="0%" x2="0%" y2="100%">
               <stop offset="0%" stopColor={readAccent(isDark ? '400' : '600', '#38bdf8')} stopOpacity={isDark ? "0.32" : "0.20"} />
               <stop offset="70%" stopColor={readAccent(isDark ? '400' : '600', '#38bdf8')} stopOpacity={isDark ? "0.08" : "0.04"} />
               <stop offset="100%" stopColor={readAccent(isDark ? '400' : '600', '#38bdf8')} stopOpacity="0.0" />
             </linearGradient>
-            <filter id="grain-curve-glow" x="-20%" y="-20%" width="140%" height="140%">
+            <filter id={`${uid}-grain-curve-glow`} x="-20%" y="-20%" width="140%" height="140%">
               <feDropShadow dx="0" dy="0" stdDeviation="1.5" floodColor={readAccent(isDark ? '400' : '600', '#38bdf8')} floodOpacity="0.45" />
             </filter>
           </defs>
 
           {/* Envelope Fill Area */}
-          <path d={fillD} fill="url(#grain-env-grad-v2)" />
+          <path d={fillD} fill={`url(#${uid}-grain-env-grad-v2)`} />
 
           {/* Envelope Stroke Line with Phase Plant Cyan Glow */}
           <path
@@ -631,7 +628,7 @@ export const GrainEnvelopeScope: React.FC<GrainEnvelopeScopeProps> = ({
             strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            filter="url(#grain-curve-glow)"
+            filter={`url(#${uid}-grain-curve-glow)`}
           />
 
           {/* Ground baseline */}

@@ -120,4 +120,61 @@ describe('Desktop security boundaries', () => {
     expect(() => main.openWindow('https://example.com/')).not.toThrow();
     await Promise.resolve();
   });
+
+  it('exposes only the minimal window controls via contextBridge in preload.cjs', () => {
+    const exposed: Record<string, any> = {};
+    const ipcListeners = new Map<string, (...args: any[]) => void>();
+    const ipcRenderer = {
+      send: vi.fn(),
+      invoke: vi.fn().mockResolvedValue(true),
+      on: vi.fn((channel: string, listener: (...args: any[]) => void) => {
+        ipcListeners.set(channel, listener);
+      }),
+      removeListener: vi.fn((channel: string, listener: (...args: any[]) => void) => {
+        if (ipcListeners.get(channel) === listener) {
+          ipcListeners.delete(channel);
+        }
+      })
+    };
+    const contextBridge = {
+      exposeInMainWorld: vi.fn((key: string, api: any) => {
+        exposed[key] = api;
+      })
+    };
+
+    runInNewContext(readFileSync('electron/preload.cjs', 'utf8'), {
+      require: (id: string) => {
+        if (id === 'electron') return { contextBridge, ipcRenderer };
+        throw new Error(`Unexpected module in preload: ${id}`);
+      }
+    });
+
+    expect(contextBridge.exposeInMainWorld).toHaveBeenCalledTimes(1);
+    expect(Object.keys(exposed)).toEqual(['electronAPI']);
+    expect(Object.keys(exposed.electronAPI).sort()).toEqual([
+      'close',
+      'isMaximized',
+      'minimize',
+      'onMaximizeChange',
+      'toggleMaximize'
+    ]);
+
+    exposed.electronAPI.minimize();
+    exposed.electronAPI.toggleMaximize();
+    exposed.electronAPI.close();
+    void exposed.electronAPI.isMaximized();
+    expect(ipcRenderer.send).toHaveBeenCalledWith('window-minimize');
+    expect(ipcRenderer.send).toHaveBeenCalledWith('window-toggle-maximize');
+    expect(ipcRenderer.send).toHaveBeenCalledWith('window-close');
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith('window-is-maximized');
+
+    const maximizeCb = vi.fn();
+    const unsub = exposed.electronAPI.onMaximizeChange(maximizeCb);
+    ipcListeners.get('window-maximize-changed')?.({}, true);
+    expect(maximizeCb).toHaveBeenCalledWith(true);
+
+    unsub();
+    expect(ipcRenderer.removeListener).toHaveBeenCalledTimes(1);
+    expect(ipcListeners.has('window-maximize-changed')).toBe(false);
+  });
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Power, Disc } from 'lucide-react';
+import { Sparkles, Disc } from 'lucide-react';
 import {
   ChannelStripParams,
   DeepPartial,
@@ -23,7 +23,7 @@ import {
   getSampleDuration
 } from '../../../audio/nodes/GranularSampleLibrary';
 import { SCALE_LIST } from '../../../audio/dsp/scaleQuantizer';
-import { SourceRouteSelector } from './HardwareDeck';
+import { SourceCardShell, getSourceCardThemeClasses } from './SourceCardShell';
 
 export interface GranularCardProps {
   sourceId: string;
@@ -42,7 +42,7 @@ export interface GranularCardProps {
   onSourceTapLift?: (sourceId: string, sourceType: SoundSourceType, sourceName: string) => (e: React.MouseEvent) => void;
   onDragEnd: () => void;
   isPlaying: boolean;
-  getVisualGrains?: () => ParticleVisualGrain[];
+  getVisualGrains?: (sourceId?: string) => ParticleVisualGrain[];
   getAudioCurrentTime?: () => number;
   getSampleDuration?: (sampleId: string) => number | null;
 }
@@ -69,6 +69,11 @@ export const GranularCard: React.FC<GranularCardProps> = ({
 }) => {
   const isInstance = sourceId.includes('_');
   const instanceSuffix = isInstance ? ` #${sourceId.split('_')[1]}` : '';
+  const modId = (suffix: string) => (isInstance ? `${sourceId}-${suffix}` : `granular-${suffix}`);
+  const handleGetLiveGrains = React.useCallback(
+    () => getVisualGrains?.(sourceId) ?? [],
+    [getVisualGrains, sourceId]
+  );
   const typeName = 'Granular Cloud';
   const typeCn = isInstance ? '粒子发生器 (克隆通道)' : '粒子发生器';
 
@@ -94,24 +99,7 @@ export const GranularCard: React.FC<GranularCardProps> = ({
   const isBypass = Boolean(granularParams.bypass);
   const route = activeSourceRoutes[sourceId] ?? 'laneA';
 
-  const cardContainerClass = isDark ? 'border-neutral-800 bg-[#07080c]/90' : 'border-neutral-200 bg-white/90 shadow-sm';
-  const cardHeaderBorderClass = isDark ? 'border-neutral-800/80' : 'border-neutral-200';
-  const cardTitleClass = isDark ? 'text-slate-200' : 'text-neutral-800';
-  const cardSubTitleClass = isDark ? 'text-slate-400' : 'text-neutral-500';
-  const innerCardClass = isDark ? 'bg-neutral-900/50 border-neutral-800/80' : 'bg-neutral-50/80 border-neutral-200';
-  const innerGridClass = isDark ? 'bg-neutral-900/40 border-neutral-800/60' : 'bg-neutral-50 border-neutral-200';
-  const faderBayClass = isDark ? 'border-neutral-800/80 bg-neutral-900/40' : 'border-neutral-200 bg-neutral-50';
-
-  const getPowerButtonClass = (bypass: boolean) =>
-    `p-1.5 rounded transition-colors ${
-      isDark
-        ? bypass
-          ? 'bg-neutral-900 text-slate-500 border border-neutral-800 hover:text-slate-300'
-          : 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-900/60'
-        : bypass
-        ? 'bg-neutral-100 text-neutral-400 border border-neutral-300 hover:text-neutral-600'
-        : 'bg-emerald-50 text-emerald-600 border border-emerald-300 hover:bg-emerald-100'
-    }`;
+  const { innerCardClass, innerGridClass, faderBayClass } = getSourceCardThemeClasses(isDark);
 
   const sampleDurationGetter = propGetSampleDuration ?? getSampleDuration;
 
@@ -126,62 +114,25 @@ export const GranularCard: React.FC<GranularCardProps> = ({
   }), [sampleDurationGetter, resolvedSampleId]);
 
   return (
-    <div
-      key={sourceId}
-      data-testid={`sound-source-${sourceId}`}
-      className={`relative rounded-lg border p-3 transition-opacity ${cardContainerClass} ${
-        isBypass ? 'opacity-40' : 'opacity-100'
-      } ${
-        draggingItem?.sourceId === sourceId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
-      }`}
+    <SourceCardShell
+      sourceId={sourceId}
+      sourceType="granular"
+      typeName={typeName}
+      instanceSuffix={instanceSuffix}
+      typeCn={typeCn}
+      sourceLabel={isInstance ? `Granular #${sourceId.split('_')[1]}` : 'Granular'}
+      bypassAriaLabel={isInstance ? `${typeName}${instanceSuffix} Bypass` : 'Granular Bypass'}
+      icon={<Sparkles size={14} strokeWidth={1.5} className="text-emerald-400" />}
+      route={route}
+      isBypass={isBypass}
+      isDark={isDark}
+      draggingItem={draggingItem}
+      onSourceRouteChange={onSourceRouteChange}
+      onSourceDragStart={onSourceDragStart}
+      onSourceTapLift={onSourceTapLift}
+      onDragEnd={onDragEnd}
+      onToggleBypass={() => updateGranular({ bypass: !isBypass })}
     >
-      {/* Strip Header */}
-      <div
-        draggable={true}
-        onDragStart={onSourceDragStart(sourceId, 'granular', `${typeName}${instanceSuffix}`)}
-        onDragEnd={onDragEnd}
-        onClick={onSourceTapLift?.(sourceId, 'granular', `${typeName}${instanceSuffix}`)}
-        title="拖至上方复制或删除"
-        className={`flex items-center justify-between mb-3 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
-      >
-        <div className="flex items-center gap-2">
-          <Sparkles size={14} strokeWidth={1.5} className="text-emerald-400" />
-          <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
-            {typeName}{instanceSuffix}
-          </span>
-          <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
-            {typeCn}
-          </span>
-          {/* Active LED */}
-          <div
-            aria-hidden="true"
-            className={`w-2 h-2 rounded-full ${
-              isBypass ? 'bg-slate-700' : 'bg-emerald-500'
-            }`}
-          />
-        </div>
-
-        <div className="flex items-center gap-2" onMouseDown={e => e.stopPropagation()}>
-          {/* Source Route Capsule Selector */}
-          <SourceRouteSelector
-            sourceId={sourceId as SoundSourceId}
-            sourceLabel={isInstance ? `Granular #${sourceId.split('_')[1]}` : 'Granular'}
-            currentLane={route}
-            onChange={onSourceRouteChange}
-            isDark={isDark}
-          />
-
-          {/* Bypass Toggle */}
-          <button
-            type="button"
-            onClick={() => updateGranular({ bypass: !isBypass })}
-            aria-label={isInstance ? `${typeName}${instanceSuffix} Bypass` : 'Granular Bypass'}
-            className={getPowerButtonClass(isBypass)}
-          >
-            <Power size={12} strokeWidth={1.5} />
-          </button>
-        </div>
-      </div>
 
       {/* Visualizer Banner: Phase Plant Dual Scope (Source Waveform + Grain Envelope) */}
       <div className={`mb-2.5 flex flex-col md:flex-row items-stretch gap-2.5 p-2.5 rounded-lg border transition-colors ${
@@ -197,7 +148,7 @@ export const GranularCard: React.FC<GranularCardProps> = ({
             sampleMetadata={sampleMetadata}
             isPlaying={isPlaying}
             bypass={isBypass}
-            getLiveGrains={getVisualGrains}
+            getLiveGrains={handleGetLiveGrains}
             getAudioCurrentTime={getAudioCurrentTime}
             onPositionChange={val => updateGranular({ position: val })}
             onRangeChange={(rStart, rEnd) => updateGranular({ rangeStart: rStart, rangeEnd: rEnd })}
@@ -409,11 +360,11 @@ export const GranularCard: React.FC<GranularCardProps> = ({
                   unit="%"
                   formatValue={v => `${Math.round(v * 100)}%`}
                   breathStage={breathStage}
-                  assignedModulation={modulationRoutes['granular-master-level']}
-                  liveModOffset={computeLiveModOffset('granular-master-level')}
+                  assignedModulation={modulationRoutes[modId('master-level')]}
+                  liveModOffset={computeLiveModOffset(modId('master-level'))}
                   onChange={val => updateGranular({ level: val })}
                   onLongPress={() =>
-                    setActiveModTarget({ id: 'granular-master-level', label: 'Granular Master Level' })
+                    setActiveModTarget({ id: modId('master-level'), label: `Granular${instanceSuffix} Master Level` })
                   }
                 />
 
@@ -676,17 +627,17 @@ export const GranularCard: React.FC<GranularCardProps> = ({
                 max={1}
                 bipolar={false}
                 height={180}
-                assignedModulation={modulationRoutes['granular-gain']}
-                liveModOffset={computeLiveModOffset('granular-gain')}
+                assignedModulation={modulationRoutes[modId('gain')]}
+                liveModOffset={computeLiveModOffset(modId('gain'))}
                 onChange={val => updateGranular({ gain: val })}
                 onLongPress={() =>
-                  setActiveModTarget({ id: 'granular-gain', label: 'Granular Level' })
+                  setActiveModTarget({ id: modId('gain'), label: `Granular${instanceSuffix} Level` })
                 }
               />
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </SourceCardShell>
   );
 };

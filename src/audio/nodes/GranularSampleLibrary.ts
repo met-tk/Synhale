@@ -216,10 +216,20 @@ export const GRANULAR_SAMPLE_PRESETS: Record<string, GranularSamplePreset> = {
     name: '梵天波表',
     enName: 'Celestial Wavetable',
     category: 'Synthetic',
+    baseFreq: 216.0,
+    rootNote: 'A 3 +00',
+    description: '纯净谐波周期波表微粒合成，零采样缓冲开销',
+    duration: 3.0
+  },
+  sitar: {
+    id: 'sitar',
+    name: '印度西塔琴',
+    enName: 'Classical Sitar A3',
+    category: 'Acoustic',
     url: '/audio/granular/sitar.mp3',
     baseFreq: 216.0,
     rootNote: 'A 3 +00',
-    description: '古典印度西塔琴共鸣弦谐波泛音',
+    description: '古典印度西塔琴共鸣弦实录，绵密泛音与金属拨弦纹理',
     duration: 3.0
   },
   celesta: {

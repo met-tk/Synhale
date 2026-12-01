@@ -64,6 +64,7 @@ import {
   getSoundPresetById,
   getAllFactoryPresets,
   DEFAULT_SOUND_PRESET_ID,
+  migratePreset,
   type SoundPreset
 } from './audio/presets/soundPresets';
 import {
@@ -118,9 +119,9 @@ import {
   EFFECT_MODULE_RULES
 } from './types/audio';
 import { DEFAULT_MODULATION_ROUTES } from './ui/components/deck/HardwareDeck';
-import { useModalDialog } from './ui/hooks/useModalDialog';
+import { useBackDismiss, useModalDialog } from './ui/hooks/useModalDialog';
 import { IS_TOUCH_DEVICE } from './ui/hooks/touchDevice';
-import { getPerformanceBudget, capDpr } from './performance/budget';
+import { getPerformanceBudget, capDpr, isMobileRuntime } from './performance/budget';
 
 const INITIAL_SNAPSHOT: BreathClockSnapshot = {
   isPlaying: false,
@@ -136,6 +137,95 @@ export type DraggingModule =
   | { kind: 'effect'; effectId: string; lane: 'laneA' | 'laneB' | 'staged'; effectName: string }
   | { kind: 'source'; sourceId: string; sourceType: SoundSourceType; sourceName: string }
   | null;
+
+const BASE_SOURCE_IDS: readonly string[] = ['oscA', 'granular', 'oscB', 'drone', 'ambient'];
+
+function normalizePresetForApp(preset: SoundPreset) {
+  const migrated = migratePreset(preset);
+  const rawCs = migrated.channelStrip || DEFAULT_CHANNEL_STRIP;
+  const instances = rawCs.instances && Object.keys(rawCs.instances).length > 0
+    ? { ...rawCs.instances }
+    : undefined;
+  const baseOrder = Array.isArray(rawCs.sourceOrder) && rawCs.sourceOrder.length > 0
+    ? [...rawCs.sourceOrder]
+    : [...BASE_SOURCE_IDS];
+  const activeSources = [...baseOrder];
+  if (instances) {
+    for (const instId of Object.keys(instances)) {
+      if (!activeSources.includes(instId)) activeSources.push(instId);
+    }
+  }
+  const channelStrip: ChannelStripParams = {
+    ...DEFAULT_CHANNEL_STRIP,
+    ...rawCs,
+    oscA: {
+      ...DEFAULT_CHANNEL_STRIP.oscA,
+      ...(rawCs.oscA || {}),
+      voiceMode: rawCs.oscA?.voiceMode === 'particles' ? 'drone' : (rawCs.oscA?.voiceMode ?? 'drone')
+    },
+    granular: {
+      ...DEFAULT_GRANULAR_PARAMS,
+      ...(DEFAULT_CHANNEL_STRIP.granular || {}),
+      ...(rawCs.granular || {}),
+      bypass: rawCs.granular?.bypass ?? true
+    },
+    oscB: { ...DEFAULT_CHANNEL_STRIP.oscB, ...(rawCs.oscB || {}) },
+    drone: { ...DEFAULT_CHANNEL_STRIP.drone, ...(rawCs.drone || {}) },
+    ambient: {
+      ...DEFAULT_AMBIENT_PARAMS,
+      ...(DEFAULT_CHANNEL_STRIP.ambient || {}),
+      ...(rawCs.ambient || {}),
+      bypass: rawCs.ambient?.bypass ?? false
+    },
+    ...(instances ? { instances } : {}),
+    ...(instances || Array.isArray(rawCs.sourceOrder) ? { sourceOrder: activeSources } : {})
+  };
+  const sourceRoutes: SourceRouteMap = {
+    ...DEFAULT_SOURCE_ROUTES,
+    ...(migrated.effects?.sourceRoutes || {})
+  };
+  for (const srcId of activeSources) {
+    if (!sourceRoutes[srcId]) sourceRoutes[srcId] = 'laneA';
+  }
+  const laneAOrder = Array.isArray(migrated.effects?.laneAOrder)
+    ? [...migrated.effects.laneAOrder]
+    : [...DEFAULT_LANE_A_ORDER];
+  const laneBOrder = Array.isArray(migrated.effects?.laneBOrder)
+    ? [...migrated.effects.laneBOrder]
+    : [...DEFAULT_LANE_B_ORDER];
+  const effects: EffectsChainParams = {
+    ...DEFAULT_EFFECTS_CHAIN,
+    ...migrated.effects,
+    gain: {
+      ...DEFAULT_EFFECTS_CHAIN.gain!,
+      ...(migrated.effects?.gain || {})
+    },
+    eq: {
+      ...DEFAULT_EFFECTS_CHAIN.eq!,
+      ...(migrated.effects?.eq || {}),
+      low: { ...DEFAULT_EFFECTS_CHAIN.eq!.low, ...(migrated.effects?.eq?.low || {}) },
+      midLow: { ...DEFAULT_EFFECTS_CHAIN.eq!.midLow, ...(migrated.effects?.eq?.midLow || {}) },
+      midHigh: { ...DEFAULT_EFFECTS_CHAIN.eq!.midHigh, ...(migrated.effects?.eq?.midHigh || {}) },
+      high: { ...DEFAULT_EFFECTS_CHAIN.eq!.high, ...(migrated.effects?.eq?.high || {}) },
+      bypass: migrated.effects?.eq?.bypass ?? false
+    },
+    sourceRoutes,
+    laneAOrder,
+    laneBOrder
+  };
+  const modulationRoutes = migrated.modulationRoutes
+    ? { ...migrated.modulationRoutes }
+    : { ...DEFAULT_MODULATION_ROUTES };
+  return {
+    channelStrip,
+    effects,
+    modulationRoutes,
+    sourceRoutes,
+    laneAOrder,
+    laneBOrder,
+    activeSources
+  };
+}
 
 function SynhaleApp(): React.JSX.Element {
   const { isDark, toggleTheme, palette, setThemeId } = useTheme();
@@ -173,52 +263,39 @@ function SynhaleApp(): React.JSX.Element {
   const [clockSnapshot, setClockSnapshot] = useState<BreathClockSnapshot>(INITIAL_SNAPSHOT);
   const [visualPreset, setVisualPreset] = useState<VisualPresetId>(() => sessionPrefsRefInit.visualPreset);
   const [isSoundDrawerOpen, setIsSoundDrawerOpen] = useState<boolean>(false);
-  const [activeSoundPresetKey, setActiveSoundPresetKey] = useState<string>(() => {
+  const [initialPresetBundle] = useState(() => {
     const saved = sessionPrefsRefInit.activeSoundPresetKey;
-    const exists = getAllFactoryPresets().some(p => p.id === saved)
-      || getUserPresets().some(p => p.id === saved)
+    const loadedUserPresets = getUserPresets();
+    const factoryPresets = getAllFactoryPresets();
+    const exists = factoryPresets.some(p => p.id === saved)
+      || loadedUserPresets.some(p => p.id === saved)
       || Object.prototype.hasOwnProperty.call(SOUND_PRESETS, saved);
-    return exists ? saved : DEFAULT_SOUND_PRESET_ID;
+    const activeKey = exists ? saved : DEFAULT_SOUND_PRESET_ID;
+    const rawPreset = loadedUserPresets.find(p => p.id === activeKey)
+      || factoryPresets.find(p => p.id === activeKey)
+      || getSoundPresetById(activeKey);
+    return {
+      activeKey,
+      loadedUserPresets,
+      hydrated: normalizePresetForApp(rawPreset)
+    };
   });
-  const [customPresets, setCustomPresets] = useState<SoundPreset[]>(() => getUserPresets());
+  const [activeSoundPresetKey, setActiveSoundPresetKey] = useState<string>(initialPresetBundle.activeKey);
+  const activeSoundPresetKeyRef = useRef<string>(activeSoundPresetKey);
+  activeSoundPresetKeyRef.current = activeSoundPresetKey;
+  const [customPresets, setCustomPresets] = useState<SoundPreset[]>(initialPresetBundle.loadedUserPresets);
   const [isSavePresetModalOpen, setIsSavePresetModalOpen] = useState<boolean>(false);
   const [newPresetName, setNewPresetName] = useState<string>('');
   const [saveMode, setSaveMode] = useState<'new' | 'overwrite'>('new');
   const [editingPreset, setEditingPreset] = useState<{ id: string; name: string } | null>(null);
   const [editingPresetName, setEditingPresetName] = useState<string>('');
   const [deletingPreset, setDeletingPreset] = useState<{ id: string; name: string } | null>(null);
-  const [channelStrip, setChannelStrip] = useState<ChannelStripParams>(() => {
-    const restoredId = (() => {
-      const saved = sessionPrefsRefInit.activeSoundPresetKey;
-      const exists = getAllFactoryPresets().some(p => p.id === saved)
-        || getUserPresets().some(p => p.id === saved)
-        || Object.prototype.hasOwnProperty.call(SOUND_PRESETS, saved);
-      return exists ? saved : DEFAULT_SOUND_PRESET_ID;
-    })();
-    const restoredPreset = getUserPresets().find(p => p.id === restoredId)
-      || getSoundPresetById(restoredId);
-    const initial = restoredPreset.channelStrip || DEFAULT_CHANNEL_STRIP;
-    const res: ChannelStripParams = {
-      ...DEFAULT_CHANNEL_STRIP,
-      ...initial,
-      oscA: { ...DEFAULT_CHANNEL_STRIP.oscA, ...(initial.oscA || {}) },
-      granular: { ...DEFAULT_GRANULAR_PARAMS, ...(DEFAULT_CHANNEL_STRIP.granular || {}), ...(initial.granular || {}) },
-      oscB: { ...DEFAULT_CHANNEL_STRIP.oscB, ...(initial.oscB || {}) },
-      drone: { ...DEFAULT_CHANNEL_STRIP.drone, ...(initial.drone || {}) },
-      ambient: { ...DEFAULT_AMBIENT_PARAMS, ...(DEFAULT_CHANNEL_STRIP.ambient || {}), ...(initial.ambient || {}) },
-      instances: {}
-    };
-    return res;
-  });
-  const [effects, setEffects] = useState<EffectsChainParams>(
-    () => getUserPresets().find(p => p.id === activeSoundPresetKey)?.effects
-      || getSoundPresetById(activeSoundPresetKey)?.effects
-      || DEFAULT_EFFECTS_CHAIN
-  );
-  const [modulationRoutes, setModulationRoutes] = useState<Record<string, ModulationRoute>>(DEFAULT_MODULATION_ROUTES);
-  const [sourceRoutes, setSourceRoutes] = useState<SourceRouteMap>(DEFAULT_SOURCE_ROUTES);
-  const [laneAOrder, setLaneAOrder] = useState<string[]>(DEFAULT_LANE_A_ORDER);
-  const [laneBOrder, setLaneBOrder] = useState<string[]>(DEFAULT_LANE_B_ORDER);
+  const [channelStrip, setChannelStrip] = useState<ChannelStripParams>(initialPresetBundle.hydrated.channelStrip);
+  const [effects, setEffects] = useState<EffectsChainParams>(initialPresetBundle.hydrated.effects);
+  const [modulationRoutes, setModulationRoutes] = useState<Record<string, ModulationRoute>>(initialPresetBundle.hydrated.modulationRoutes);
+  const [sourceRoutes, setSourceRoutes] = useState<SourceRouteMap>(initialPresetBundle.hydrated.sourceRoutes);
+  const [laneAOrder, setLaneAOrder] = useState<string[]>(initialPresetBundle.hydrated.laneAOrder);
+  const [laneBOrder, setLaneBOrder] = useState<string[]>(initialPresetBundle.hydrated.laneBOrder);
   const sourceRoutesRef = useRef<SourceRouteMap>(sourceRoutes);
   sourceRoutesRef.current = sourceRoutes;
   const laneAOrderRef = useRef<string[]>(laneAOrder);
@@ -231,9 +308,11 @@ function SynhaleApp(): React.JSX.Element {
   const [isDeckOpen, setIsDeckOpen] = useState<boolean>(false);
   const [draggingModule, setDraggingModule] = useState<DraggingModule>(null);
   const [stagedEffectIds, setStagedEffectIds] = useState<string[]>([]);
-  const [activeSources, setActiveSources] = useState<string[]>([
-    'oscA', 'granular', 'oscB', 'drone', 'ambient'
-  ]);
+  const stagedEffectIdsRef = useRef<string[]>(stagedEffectIds);
+  stagedEffectIdsRef.current = stagedEffectIds;
+  const [activeSources, setActiveSources] = useState<string[]>(initialPresetBundle.hydrated.activeSources);
+  const activeSourcesRef = useRef<string[]>(activeSources);
+  activeSourcesRef.current = activeSources;
   const [hoveredHudBay, setHoveredHudBay] = useState<string | null>(null);
   const [isRhythmDrawerOpen, setIsRhythmDrawerOpen] = useState<boolean>(false);
   const [activeRhythmKey, setActiveRhythmKey] = useState<string>(() => {
@@ -252,6 +331,7 @@ function SynhaleApp(): React.JSX.Element {
   const renameDialogRef = useModalDialog(!!editingPreset, () => setEditingPreset(null));
   const deletePresetDialogRef = useModalDialog(!!deletingPreset, () => setDeletingPreset(null));
   const deleteRhythmDialogRef = useModalDialog(!!deletingRhythm, () => setDeletingRhythm(null));
+  useBackDismiss(isDeckOpen, () => setIsDeckOpen(false));
 
   useEffect(() => {
     setOperationError(null);
@@ -522,9 +602,8 @@ function SynhaleApp(): React.JSX.Element {
     };
     watchDpr();
 
-    renderer.start(canvas, () => {
+    const getRenderParams = () => {
       const snapshot = clockSnapshotRef.current;
-
       return {
         width: cachedWidth,
         height: cachedHeight,
@@ -540,9 +619,59 @@ function SynhaleApp(): React.JSX.Element {
         showMaxBoundary: true,
         hideBoundaryGuide: true
       };
-    });
+    };
+
+    renderer.start(canvas, getRenderParams);
+
+    // Pause visual rAF when hidden on all platforms; suspend audio & breath clock ONLY on mobile runtimes.
+    // Desktop Electron (backgroundThrottling: false) and desktop browsers must keep sounding when minimized/tabbed.
+    let wasPlayingBeforeHide = false;
+    const handleVisibilityChange = () => {
+      if (!mountedRef.current) return;
+      const engine = audioEngineRef.current;
+      const breath = breathEngineRef.current;
+      const mobile = isMobileRuntime();
+
+      if (document.hidden) {
+        renderer.stop();
+        if (mobile) {
+          wasPlayingBeforeHide = isPlayingRef.current;
+          if (engine && wasPlayingBeforeHide) {
+            engine.suspend().catch(() => { /* ignore */ });
+          }
+          if (breath && wasPlayingBeforeHide) {
+            breath.pause();
+          }
+        }
+      } else {
+        if (mobile && wasPlayingBeforeHide) {
+          const shouldResume = wasPlayingBeforeHide;
+          wasPlayingBeforeHide = false;
+          if (engine) {
+            engine.resume()
+              .catch(() => { /* ignore */ })
+              .finally(() => {
+                if (mountedRef.current && isPlayingRef.current && !document.hidden && breath && shouldResume) {
+                  breath.start();
+                }
+              });
+          } else if (breath) {
+            breath.start();
+          }
+        }
+        updateDPI();
+        renderer.start(canvas, getRenderParams);
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
 
     return () => {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       window.removeEventListener('resize', updateDPI);
       if (dprMediaQuery && typeof dprMediaQuery.removeEventListener === 'function') {
         dprMediaQuery.removeEventListener('change', handleDprChange);
@@ -551,92 +680,6 @@ function SynhaleApp(): React.JSX.Element {
         resizeObserver.disconnect();
       }
       renderer.stop();
-    };
-  }, []);
-
-  // 2b. Mobile power management: suspend audio + stop canvas when WebView is hidden.
-  // On Android Capacitor, the WebView does NOT automatically suspend the AudioContext
-  // or cancel rAF, so background playback would continue burning battery.
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-
-    let wasPlayingBeforeHide = false;
-
-    const handleVisibilityChange = () => {
-      const engine = audioEngineRef.current;
-      const breath = breathEngineRef.current;
-      const renderer = canvasRendererRef.current;
-
-      if (document.hidden) {
-        // Capture state so we can resume cleanly on foreground.
-        wasPlayingBeforeHide = isPlayingRef.current;
-
-        // Stop the canvas rAF loop first — cheap and immediate.
-        renderer?.stop();
-
-        // Suspend the audio context (silences output and releases the audio thread).
-        // AudioEngine.suspend() internally runs executeZeroResidueHardCut for a clean stop.
-        if (engine && wasPlayingBeforeHide) {
-          engine.suspend().catch(() => { /* ignore */ });
-        }
-
-        // Pause the breath clock so the tick loop stops driving modulation.
-        if (breath && wasPlayingBeforeHide) {
-          breath.pause();
-        }
-      } else {
-        // Resume in reverse order: resume audio context first (async), THEN breath clock,
-        // then restart canvas. The next breath tick will drive updateBreathModulation
-        // against a fully-running AudioContext — scheduling params against a suspended
-        // context would still queue them, but waiting avoids a burst of catch-up events.
-        if (engine && wasPlayingBeforeHide) {
-          engine.resume()
-            .catch(() => { /* ignore */ })
-            .finally(() => {
-              if (breath && wasPlayingBeforeHide) {
-                breath.start();
-              }
-            });
-        } else if (breath && wasPlayingBeforeHide) {
-          breath.start();
-        }
-        // Canvas renderer is driven by its own rAF loop; if it was started before, the
-        // next render effect re-run won't happen automatically, so we must restart it
-        // explicitly. The `start` method already stops any previous loop internally.
-        const canvas = canvasRef.current;
-        if (canvas && renderer) {
-          // Re-run the same getParams closure used by the primary canvas effect.
-          // We duplicate the minimal wiring here to avoid coupling the two effects.
-          // Re-apply DPI setup first: DPR / layout may have changed while hidden
-          // (Android app switch, rotation), and the primary effect's observers
-          // do not fire while the WebView is suspended.
-          const ctx = canvas.getContext('2d');
-          if (ctx) setupCanvasDPI(canvas, ctx);
-          renderer.start(canvas, () => {
-            const snapshot = clockSnapshotRef.current;
-            return {
-              width: canvas.clientWidth,
-              height: canvas.clientHeight,
-              dpr: capDpr(window.devicePixelRatio || 1),
-              breathMacro: snapshot.breathMacro,
-              stage: snapshot.currentStage,
-              stageProgress: snapshot.stageProgress,
-              isDarkTheme: isDarkRef.current,
-              background: themeBgRef.current,
-              preset: visualPresetRef.current,
-              oscAActivity: isPlayingRef.current ? 0.8 : 0.0,
-              oscBActivity: isPlayingRef.current ? 0.6 : 0.0,
-              showMaxBoundary: true,
-              hideBoundaryGuide: true
-            };
-          });
-        }
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
@@ -662,19 +705,21 @@ function SynhaleApp(): React.JSX.Element {
           // Mute master output and set initial hard cut state to load preset in silence without DAC click
           engine.executeZeroResidueHardCut();
           const current = soundStateRef.current;
+          const hasClonedSources = activeSourcesRef.current.some(id => id.includes('_'));
           engine.loadSoundPreset({
-            ...getSoundPresetById(DEFAULT_SOUND_PRESET_ID),
-            channelStrip: current.channelStrip,
-            effects: current.effects,
+            ...getSoundPresetById(activeSoundPresetKeyRef.current),
+            channelStrip: {
+              ...current.channelStrip,
+              ...(hasClonedSources ? { sourceOrder: activeSourcesRef.current } : {})
+            },
+            effects: {
+              ...current.effects,
+              sourceRoutes: sourceRoutesRef.current,
+              laneAOrder: laneAOrderRef.current,
+              laneBOrder: laneBOrderRef.current
+            },
             modulationRoutes: current.modulationRoutes
           });
-          if (sourceRoutesRef.current) {
-            for (const [srcId, lane] of Object.entries(sourceRoutesRef.current)) {
-              engine.setSourceRoute(srcId as SoundSourceId, lane as LaneId);
-            }
-          }
-          if (laneAOrderRef.current) engine.reorderLaneEffects('laneA', laneAOrderRef.current);
-          if (laneBOrderRef.current) engine.reorderLaneEffects('laneB', laneBOrderRef.current);
 
           // Eagerly preload every sample library with deterministic progress UI.
           // Engine output is still muted by executeZeroResidueHardCut above, so the
@@ -922,36 +967,6 @@ function SynhaleApp(): React.JSX.Element {
         };
       }
 
-      // Merge instance snapshots
-      const updatedInstances: Record<string, any> = {
-        ...(prev.instances || {})
-      };
-      if (params.instances) {
-        for (const [k, v] of Object.entries(params.instances)) {
-          if (v) updatedInstances[k] = { ...(updatedInstances[k] || {}), ...v };
-        }
-      }
-      for (const [key, value] of Object.entries(params)) {
-        if (key.includes('_') && value) {
-          updatedInstances[key] = { ...(updatedInstances[key] || {}), ...value };
-        }
-      }
-
-      const nextSourceRoutes: SourceRouteMap = params.sourceRoutes
-        ? {
-            oscA: params.sourceRoutes.oscA ?? sourceRoutesRef.current?.oscA ?? prev.sourceRoutes?.oscA ?? 'laneA',
-            granular: params.sourceRoutes.granular ?? sourceRoutesRef.current?.granular ?? prev.sourceRoutes?.granular ?? 'laneA',
-            oscB: params.sourceRoutes.oscB ?? sourceRoutesRef.current?.oscB ?? prev.sourceRoutes?.oscB ?? 'laneA',
-            drone: params.sourceRoutes.drone ?? sourceRoutesRef.current?.drone ?? prev.sourceRoutes?.drone ?? 'laneA',
-            ambient: params.sourceRoutes.ambient ?? sourceRoutesRef.current?.ambient ?? prev.sourceRoutes?.ambient ?? 'laneA',
-          }
-        : (sourceRoutesRef.current ?? prev.sourceRoutes ?? DEFAULT_SOURCE_ROUTES);
-
-      if (params.sourceRoutes) {
-        sourceRoutesRef.current = nextSourceRoutes;
-        setSourceRoutes(nextSourceRoutes);
-      }
-
       const nextLaneAOrder = params.laneAOrder
         ? params.laneAOrder.filter((x): x is string => typeof x === 'string')
         : (laneAOrderRef.current ?? prev.laneAOrder ?? DEFAULT_LANE_A_ORDER);
@@ -968,9 +983,61 @@ function SynhaleApp(): React.JSX.Element {
         setLaneBOrder(nextLaneBOrder);
       }
 
+      const isSafeKey = (k: string) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
+      const isAllowedClone = (id: string) =>
+        isSafeKey(id) &&
+        (!id.includes('_') ||
+          nextLaneAOrder.includes(id) ||
+          nextLaneBOrder.includes(id) ||
+          stagedEffectIdsRef.current.includes(id));
+
+      // Merge instance snapshots strictly for active/staged modules (never resurrect discarded clones)
+      const updatedInstances: Record<string, any> = {};
+      if (prev.instances) {
+        for (const [k, v] of Object.entries(prev.instances)) {
+          if (v && isAllowedClone(k)) updatedInstances[k] = v;
+        }
+      }
+      if (params.instances) {
+        for (const [k, v] of Object.entries(params.instances)) {
+          if (v && isAllowedClone(k)) updatedInstances[k] = { ...(updatedInstances[k] || {}), ...v };
+        }
+      }
+      for (const [key, value] of Object.entries(params)) {
+        if (key.includes('_') && value && isAllowedClone(key)) {
+          updatedInstances[key] = { ...(updatedInstances[key] || {}), ...value };
+        }
+      }
+
+      const nextSourceRoutes: SourceRouteMap = params.sourceRoutes
+        ? {
+            ...DEFAULT_SOURCE_ROUTES,
+            ...(sourceRoutesRef.current ?? prev.sourceRoutes ?? {}),
+            ...Object.fromEntries(
+              Object.entries(params.sourceRoutes).filter(
+                ([, lane]) => lane === 'laneA' || lane === 'laneB' || lane === 'thru'
+              )
+            ) as SourceRouteMap
+          }
+        : (sourceRoutesRef.current ?? prev.sourceRoutes ?? DEFAULT_SOURCE_ROUTES);
+
+      if (params.sourceRoutes) {
+        sourceRoutesRef.current = nextSourceRoutes;
+        setSourceRoutes(nextSourceRoutes);
+      }
+
+      const cleanPrev: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.includes('_')) cleanPrev[k] = v;
+      }
+      const cleanParams: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(params)) {
+        if (!k.includes('_')) cleanParams[k] = v;
+      }
+
       const next: EffectsChainParams = {
-        ...prev,
-        ...params,
+        ...(cleanPrev as EffectsChainParams),
+        ...(cleanParams as Partial<EffectsChainParams>),
         sourceRoutes: nextSourceRoutes,
         laneAOrder: nextLaneAOrder,
         laneBOrder: nextLaneBOrder,
@@ -990,6 +1057,7 @@ function SynhaleApp(): React.JSX.Element {
         busLevelB: params.busLevelB !== undefined ? params.busLevelB : (prev.busLevelB ?? 1.0),
         instances: updatedInstances
       };
+      soundStateRef.current = { ...soundStateRef.current, effects: next };
       if (audioEngineRef.current) {
         audioEngineRef.current.updateEffects(next);
       }
@@ -1127,24 +1195,79 @@ function SynhaleApp(): React.JSX.Element {
       const nextA = laneAOrderRef.current.filter(id => id !== effectId);
       laneAOrderRef.current = nextA;
       setLaneAOrder(nextA);
-      setEffects(e => ({ ...e, laneAOrder: nextA }));
-      audioEngineRef.current?.removeEffectFromLane?.('laneA', effectId);
+      setEffects(e => {
+        const next = { ...e, laneAOrder: nextA };
+        soundStateRef.current = { ...soundStateRef.current, effects: next };
+        return next;
+      });
+      audioEngineRef.current?.removeEffectFromLane?.('laneA', effectId, { preserveState: true });
     } else if (fromLane === 'laneB') {
       const nextB = laneBOrderRef.current.filter(id => id !== effectId);
       laneBOrderRef.current = nextB;
       setLaneBOrder(nextB);
-      setEffects(e => ({ ...e, laneBOrder: nextB }));
-      audioEngineRef.current?.removeEffectFromLane?.('laneB', effectId);
+      setEffects(e => {
+        const next = { ...e, laneBOrder: nextB };
+        soundStateRef.current = { ...soundStateRef.current, effects: next };
+        return next;
+      });
+      audioEngineRef.current?.removeEffectFromLane?.('laneB', effectId, { preserveState: true });
     }
-    setStagedEffectIds(prev => (prev.includes(effectId) ? prev : [...prev, effectId]));
+    if (!stagedEffectIdsRef.current.includes(effectId)) {
+      const nextStaged = [...stagedEffectIdsRef.current, effectId];
+      stagedEffectIdsRef.current = nextStaged;
+      setStagedEffectIds(nextStaged);
+    }
     setDraggingModule(null);
   }, []);
 
+  const omitEffectFromParams = (
+    prev: EffectsChainParams,
+    effectId: string,
+    laneUpdate?: Partial<Pick<EffectsChainParams, 'laneAOrder' | 'laneBOrder'>>
+  ): EffectsChainParams => {
+    const next = { ...prev, ...laneUpdate } as Record<string, unknown>;
+    if (effectId.includes('_')) {
+      delete next[effectId];
+      if (prev.instances && effectId in prev.instances) {
+        const nextInst = { ...prev.instances };
+        delete nextInst[effectId];
+        next.instances = nextInst;
+      }
+    }
+    return next as EffectsChainParams;
+  };
+
+  const handleDiscardStagedEffect = useCallback((effectId: string) => {
+    const nextStaged = stagedEffectIdsRef.current.filter(id => id !== effectId);
+    stagedEffectIdsRef.current = nextStaged;
+    setStagedEffectIds(nextStaged);
+    audioEngineRef.current?.disposeEffectInstance?.(effectId);
+    if (effectId.includes('_')) {
+      setEffects(prev => {
+        const typedNext = omitEffectFromParams(prev, effectId);
+        soundStateRef.current = { ...soundStateRef.current, effects: typedNext };
+        return typedNext;
+      });
+    }
+  }, []);
+
   const handleUnstageEffect = useCallback((effectId: string, targetLane: 'laneA' | 'laneB', targetIndex?: number) => {
-    setStagedEffectIds(prev => prev.filter(id => id !== effectId));
+    const nextStaged = stagedEffectIdsRef.current.filter(id => id !== effectId);
+    stagedEffectIdsRef.current = nextStaged;
+    setStagedEffectIds(nextStaged);
     handleAddEffectToLane(targetLane, effectId, targetIndex);
     setDraggingModule(null);
   }, [handleAddEffectToLane]);
+
+  const handleGetVisualGrains = useCallback(
+    (sourceId?: string) => audioEngineRef.current?.getVisualGrains(sourceId) ?? [],
+    []
+  );
+
+  const handleGetAudioCurrentTime = useCallback(
+    () => audioEngineRef.current?.getAudioCurrentTime() ?? 0,
+    []
+  );
 
   const handleDuplicateSource = useCallback((sourceId: string) => {
     const sourceType = getSoundSourceType(sourceId);
@@ -1243,17 +1366,24 @@ function SynhaleApp(): React.JSX.Element {
   }, [activeSources]);
 
   const handleRemoveEffectFromLane = useCallback((lane: 'laneA' | 'laneB', effectId: string) => {
-    if (lane === 'laneA') {
-      const next = laneAOrderRef.current.filter(id => id !== effectId);
-      laneAOrderRef.current = next;
-      setLaneAOrder(next);
-      setEffects(e => ({ ...e, laneAOrder: next }));
+    const isLaneA = lane === 'laneA';
+    const nextOrder = (isLaneA ? laneAOrderRef.current : laneBOrderRef.current).filter(id => id !== effectId);
+    if (isLaneA) {
+      laneAOrderRef.current = nextOrder;
+      setLaneAOrder(nextOrder);
     } else {
-      const next = laneBOrderRef.current.filter(id => id !== effectId);
-      laneBOrderRef.current = next;
-      setLaneBOrder(next);
-      setEffects(e => ({ ...e, laneBOrder: next }));
+      laneBOrderRef.current = nextOrder;
+      setLaneBOrder(nextOrder);
     }
+    setEffects(e => {
+      const next = omitEffectFromParams(
+        e,
+        effectId,
+        isLaneA ? { laneAOrder: nextOrder } : { laneBOrder: nextOrder }
+      );
+      soundStateRef.current = { ...soundStateRef.current, effects: next };
+      return next;
+    });
     if (audioEngineRef.current?.removeEffectFromLane) {
       audioEngineRef.current.removeEffectFromLane(lane, effectId);
     }
@@ -1370,74 +1500,45 @@ function SynhaleApp(): React.JSX.Element {
   }, [customPresets]);
 
   const handleSoundPresetSelect = useCallback((presetId: string) => {
+    activeSoundPresetKeyRef.current = presetId;
     setActiveSoundPresetKey(presetId);
     const preset =
       getAllFactoryPresets().find(p => p.id === presetId) ||
       customPresets.find(p => p.id === presetId) ||
       getSoundPresetById(presetId);
     if (preset) {
-      const mergedChannelStrip: ChannelStripParams = {
-        oscA: {
-          ...DEFAULT_CHANNEL_STRIP.oscA,
-          ...preset.channelStrip.oscA,
-          voiceMode: preset.channelStrip.oscA.voiceMode === 'particles' ? 'drone' : (preset.channelStrip.oscA.voiceMode ?? 'drone')
-        },
-        oscB: {
-          ...DEFAULT_CHANNEL_STRIP.oscB,
-          ...preset.channelStrip.oscB,
-        },
-        drone: {
-          ...DEFAULT_CHANNEL_STRIP.drone,
-          ...preset.channelStrip.drone,
-        },
-        granular: {
-          ...DEFAULT_CHANNEL_STRIP.granular!,
-          ...(preset.channelStrip.granular || {}),
-          bypass: preset.channelStrip.granular?.bypass ?? true
-        },
-        ambient: {
-          ...DEFAULT_AMBIENT_PARAMS,
-          ...(preset.channelStrip.ambient || {}),
-          bypass: preset.channelStrip.ambient?.bypass ?? false
-        }
+      const normalized = normalizePresetForApp(preset);
+      soundStateRef.current = {
+        channelStrip: normalized.channelStrip,
+        effects: normalized.effects,
+        modulationRoutes: normalized.modulationRoutes
       };
-      setChannelStrip(mergedChannelStrip);
-      const mergedEffects: EffectsChainParams = {
-        ...DEFAULT_EFFECTS_CHAIN,
-        ...preset.effects,
-        gain: {
-          ...DEFAULT_EFFECTS_CHAIN.gain!,
-          ...(preset.effects?.gain || {})
-        },
-        eq: {
-          ...DEFAULT_EFFECTS_CHAIN.eq!,
-          ...(preset.effects?.eq || {}),
-          low: { ...DEFAULT_EFFECTS_CHAIN.eq!.low, ...(preset.effects?.eq?.low || {}) },
-          midLow: { ...DEFAULT_EFFECTS_CHAIN.eq!.midLow, ...(preset.effects?.eq?.midLow || {}) },
-          midHigh: { ...DEFAULT_EFFECTS_CHAIN.eq!.midHigh, ...(preset.effects?.eq?.midHigh || {}) },
-          high: { ...DEFAULT_EFFECTS_CHAIN.eq!.high, ...(preset.effects?.eq?.high || {}) },
-          bypass: preset.effects?.eq?.bypass ?? false
+      setChannelStrip(normalized.channelStrip);
+      setEffects(normalized.effects);
+      setModulationRoutes(normalized.modulationRoutes);
+      setSourceRoutes(normalized.sourceRoutes);
+      sourceRoutesRef.current = normalized.sourceRoutes;
+      setLaneAOrder(normalized.laneAOrder);
+      laneAOrderRef.current = normalized.laneAOrder;
+      setLaneBOrder(normalized.laneBOrder);
+      laneBOrderRef.current = normalized.laneBOrder;
+      setActiveSources(normalized.activeSources);
+      activeSourcesRef.current = normalized.activeSources;
+
+      if (stagedEffectIdsRef.current.length > 0) {
+        for (const stagedId of stagedEffectIdsRef.current) {
+          audioEngineRef.current?.disposeEffectInstance?.(stagedId);
         }
-      };
-      setEffects(mergedEffects);
-      const nextRoutes = preset.modulationRoutes ? { ...preset.modulationRoutes } : { ...DEFAULT_MODULATION_ROUTES };
-      setModulationRoutes(nextRoutes);
-      const nextSourceRoutes = preset.effects?.sourceRoutes ?? { ...DEFAULT_SOURCE_ROUTES };
-      const nextLaneAOrder = preset.effects?.laneAOrder ?? [...DEFAULT_LANE_A_ORDER];
-      const nextLaneBOrder = preset.effects?.laneBOrder ?? [...DEFAULT_LANE_B_ORDER];
-      setSourceRoutes(nextSourceRoutes);
-      sourceRoutesRef.current = nextSourceRoutes;
-      setLaneAOrder(nextLaneAOrder);
-      laneAOrderRef.current = nextLaneAOrder;
-      setLaneBOrder(nextLaneBOrder);
-      laneBOrderRef.current = nextLaneBOrder;
+        stagedEffectIdsRef.current = [];
+        setStagedEffectIds([]);
+      }
 
       if (audioEngineRef.current) {
         audioEngineRef.current.loadSoundPreset({
           ...preset,
-          channelStrip: mergedChannelStrip,
-          effects: mergedEffects,
-          modulationRoutes: nextRoutes
+          channelStrip: normalized.channelStrip,
+          effects: normalized.effects,
+          modulationRoutes: normalized.modulationRoutes
         });
       }
     }
@@ -1454,11 +1555,22 @@ function SynhaleApp(): React.JSX.Element {
   const handleSavePreset = (e: React.FormEvent) => {
     e.preventDefault();
     setOperationError(null);
+    const hasCustomSources = activeSources.some(id => id.includes('_'));
+    const channelStripToSave: ChannelStripParams = {
+      ...channelStrip,
+      ...(hasCustomSources ? { sourceOrder: activeSources } : {})
+    };
+    const effectsToSave: EffectsChainParams = {
+      ...effects,
+      sourceRoutes,
+      laneAOrder,
+      laneBOrder
+    };
     try {
       if (saveMode === 'overwrite' && isCurrentUserPreset) {
         const updated = updateUserPreset(activeSoundPresetKey, {
-          channelStrip,
-          effects,
+          channelStrip: channelStripToSave,
+          effects: effectsToSave,
           modulationRoutes
         });
         if (!updated) throw new Error('保存失败，存储不可用');
@@ -1470,8 +1582,8 @@ function SynhaleApp(): React.JSX.Element {
       if (!newPresetName.trim()) return;
       const saved = saveUserPreset({
         name: newPresetName.trim(),
-        channelStrip,
-        effects,
+        channelStrip: channelStripToSave,
+        effects: effectsToSave,
         modulationRoutes
       });
       setCustomPresets(getUserPresets());
@@ -2240,7 +2352,7 @@ function SynhaleApp(): React.JSX.Element {
                         setHoveredHudBay(null);
                         if (draggingModule && draggingModule.kind === 'effect') {
                           if (draggingModule.lane === 'staged') {
-                            setStagedEffectIds(prev => prev.filter(id => id !== draggingModule.effectId));
+                            handleDiscardStagedEffect(draggingModule.effectId);
                           } else {
                             handleRemoveEffectFromLane(draggingModule.lane, draggingModule.effectId);
                           }
@@ -2251,7 +2363,7 @@ function SynhaleApp(): React.JSX.Element {
                         if (!IS_TOUCH_DEVICE) return;
                         if (draggingModule && draggingModule.kind === 'effect') {
                           if (draggingModule.lane === 'staged') {
-                            setStagedEffectIds(prev => prev.filter(id => id !== draggingModule.effectId));
+                            handleDiscardStagedEffect(draggingModule.effectId);
                           } else {
                             handleRemoveEffectFromLane(draggingModule.lane, draggingModule.effectId);
                           }
@@ -2289,26 +2401,24 @@ function SynhaleApp(): React.JSX.Element {
                         setHoveredHudBay(null);
                         if (draggingModule && draggingModule.kind === 'effect') {
                           if (draggingModule.lane === 'staged') {
-                            setStagedEffectIds(prev => prev.filter(id => id !== draggingModule.effectId));
-                            handleAddEffectToLane('laneA', draggingModule.effectId);
+                            handleUnstageEffect(draggingModule.effectId, 'laneA');
                           } else {
                             const targetLane = draggingModule.lane === 'laneA' ? 'laneB' : 'laneA';
                             handleMoveEffectBetweenLanes(draggingModule.effectId, draggingModule.lane, targetLane);
+                            setDraggingModule(null);
                           }
-                          setDraggingModule(null);
                         }
                       }}
                       onClick={() => {
                         if (!IS_TOUCH_DEVICE) return;
                         if (draggingModule && draggingModule.kind === 'effect') {
                           if (draggingModule.lane === 'staged') {
-                            setStagedEffectIds(prev => prev.filter(id => id !== draggingModule.effectId));
-                            handleAddEffectToLane('laneA', draggingModule.effectId);
+                            handleUnstageEffect(draggingModule.effectId, 'laneA');
                           } else {
                             const targetLane = draggingModule.lane === 'laneA' ? 'laneB' : 'laneA';
                             handleMoveEffectBetweenLanes(draggingModule.effectId, draggingModule.lane, targetLane);
+                            setDraggingModule(null);
                           }
-                          setDraggingModule(null);
                         }
                       }}
                       className={`flex-1 h-full min-h-[50px] max-h-[64px] rounded-lg border-2 flex items-center justify-center gap-2.5 px-3 transition-all duration-200 backdrop-blur-md cursor-pointer ${
@@ -2483,7 +2593,7 @@ function SynhaleApp(): React.JSX.Element {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setStagedEffectIds(prev => prev.filter(id => id !== effId))}
+                              onClick={() => handleDiscardStagedEffect(effId)}
                               title="从寄存区彻底删除"
                               className="p-0.5 rounded text-neutral-400 hover:text-rose-400 hover:bg-rose-500/20 transition-colors"
                             >
@@ -2516,14 +2626,14 @@ function SynhaleApp(): React.JSX.Element {
                       e.stopPropagation();
                       setHoveredHudBay(null);
                       if (draggingModule && draggingModule.kind === 'effect' && draggingModule.lane === 'staged') {
-                        setStagedEffectIds(prev => prev.filter(id => id !== draggingModule.effectId));
+                        handleDiscardStagedEffect(draggingModule.effectId);
                         setDraggingModule(null);
                       }
                     }}
                     onClick={() => {
                       if (!IS_TOUCH_DEVICE) return;
                       if (draggingModule && draggingModule.kind === 'effect' && draggingModule.lane === 'staged') {
-                        setStagedEffectIds(prev => prev.filter(id => id !== draggingModule.effectId));
+                        handleDiscardStagedEffect(draggingModule.effectId);
                         setDraggingModule(null);
                       }
                     }}
@@ -2659,8 +2769,8 @@ function SynhaleApp(): React.JSX.Element {
                 onChannelStripChange={handleChannelStripChange}
                 onEffectsChange={handleEffectsChange}
                 onModulationRouteAssign={handleModulationRouteAssign}
-                getVisualGrains={() => audioEngineRef.current?.getVisualGrains() ?? []}
-                getAudioCurrentTime={() => audioEngineRef.current?.getAudioCurrentTime() ?? 0}
+                getVisualGrains={handleGetVisualGrains}
+                getAudioCurrentTime={handleGetAudioCurrentTime}
                 onReorderEffects={handleReorderEffects}
                 sourceRoutes={sourceRoutes}
                 onSourceRouteChange={handleSourceRouteChange}
@@ -2671,6 +2781,7 @@ function SynhaleApp(): React.JSX.Element {
                 onAddEffectToLane={handleAddEffectToLane}
                 onRemoveEffectFromLane={handleRemoveEffectFromLane}
                 activeSources={activeSources}
+                stagedEffectIds={stagedEffectIds}
                 draggingItem={draggingModule}
                 onDragModuleChange={setDraggingModule}
                 onUnstageEffect={handleUnstageEffect}

@@ -26,6 +26,7 @@ import {
   DEFAULT_LANE_B_ORDER,
   getEffectModuleType,
   getDefaultEffectParams,
+  getSoundSourceType,
   DEFAULT_GAIN_PARAMS,
   DEFAULT_FILTER_PARAMS,
   DEFAULT_DRIVE_PARAMS,
@@ -39,7 +40,7 @@ import { GranularChannel, type ParticleVisualGrain } from './nodes/GranularChann
 import { OscBChannel } from './nodes/OscBChannel';
 import { DroneChannel } from './nodes/DroneChannel';
 import { AmbientChannel } from './nodes/AmbientChannel';
-import { getPerformanceBudget } from '../performance/budget';
+import { getPerformanceBudget, isMobileRuntime } from '../performance/budget';
 import { GainModule } from './nodes/GainModule';
 import { MultimodeFilter } from './nodes/MultimodeFilter';
 import { DriveModule } from './nodes/DriveModule';
@@ -62,7 +63,7 @@ import { DEFAULT_GRANULAR_PARAMS, DEFAULT_OSC_A_PARAMS, AudioSourceNode, AudioEf
 import { EffectChainManager } from './nodes/EffectChainManager';
 import { LfoRackEffectModule } from './nodes/LfoRackEffectModule';
 
-import { SoundPreset, getSoundPresetById } from './presets/soundPresets';
+import { SoundPreset, getSoundPresetById, migratePreset } from './presets/soundPresets';
 import { clearNoiseCache } from './dsp/pinkNoise';
 import { clearAmbientSoundscapeCache } from './nodes/AmbientSoundscapeLibrary';
 import { clearGranularSampleCache } from './nodes/GranularSampleLibrary';
@@ -193,7 +194,12 @@ export class AudioEngine implements AudioEngineApi {
   /** Cached sublist of effectModules entries that are MultimodeFilter instances.
    *  Avoids per-tick `instanceof` linear scans in the hot modulation loop. */
   private filterModuleCache: Array<{ id: string; node: MultimodeFilter }> = [];
+  private gainModuleCache: Array<{ id: string; node: GainModule }> = [];
+  private driveModuleCache: Array<{ id: string; node: DriveModule }> = [];
+  private delayModuleCache: Array<{ id: string; node: StereoDelay }> = [];
+  private reverbModuleCache: Array<{ id: string; node: ConvolverReverb }> = [];
   private filterModuleCacheDirty = true;
+  private activeModulatedOscAKeys: Set<string> = new Set();
 
   /**
    * Per-parameter last-written value cache + minimum-delta guard for the 60Hz modulation loop.
@@ -286,6 +292,7 @@ export class AudioEngine implements AudioEngineApi {
    */
   public setModulationRoutes(routes: Record<string, ModulationRoute>): void {
     this.modulationRoutes = { ...routes };
+    this.clearModValueCache();
   }
 
   /**
@@ -297,6 +304,7 @@ export class AudioEngine implements AudioEngineApi {
     } else {
       this.modulationRoutes[target] = route;
     }
+    this.clearModValueCache();
   }
 
   /**
@@ -339,7 +347,7 @@ export class AudioEngine implements AudioEngineApi {
       }
       const budget = getPerformanceBudget();
       this.ctx = new AudioCtxConstructor({
-        latencyHint: budget.tier === 'low' ? 'playback' : budget.isNative || budget.isTouch ? 'balanced' : 'interactive'
+        latencyHint: budget.tier === 'low' ? 'playback' : isMobileRuntime() ? 'balanced' : 'interactive'
       });
     }
 
@@ -736,8 +744,15 @@ export class AudioEngine implements AudioEngineApi {
       baseDroneGain
     );
 
-    if (this.ambient) {
-      this.ambient.updateBreathModulation(clampedMacro, stage, stageProgress);
+    for (const [srcId, srcNode] of this.sources.entries()) {
+      if (srcNode instanceof AmbientChannel) {
+        const isBypass = srcId === 'ambient'
+          ? this.channelStripState.ambient?.bypass
+          : (this.channelStripState.instances?.[srcId]?.bypass ?? srcNode.getParams().bypass);
+        if (!isBypass) {
+          srcNode.updateBreathModulation(clampedMacro, stage, stageProgress);
+        }
+      }
     }
   }
 
@@ -797,7 +812,7 @@ export class AudioEngine implements AudioEngineApi {
         const rate = lfo?.rate ?? (isLfo1 ? 0.15 : 0.08);
         const depth = lfo?.depth ?? 1.0;
         const shape = lfo?.shape ?? 'sine';
-        const bypass = lfo?.bypass ?? false;
+        const bypass = Boolean(this.effectsState.lfo?.bypass || lfo?.bypass);
         const polarity = route.bipolar !== undefined ? (route.bipolar ? 'bipolar' : 'unipolar') : (lfo?.polarity ?? 'bipolar');
         const now = this.ctx ? this.ctx.currentTime : 0;
         return computeLfoLiveValue(rate, depth, shape, bypass, now, polarity);
@@ -824,17 +839,6 @@ export class AudioEngine implements AudioEngineApi {
     if (!this.ctx || this.isDisposed) return;
     const now = this.ctx.currentTime;
 
-    // Snapshot bypass flags once per tick so we can skip setParams calls for modules
-    // that are audibly disabled. This avoids burning main-thread AudioParam scheduling
-    // work on modules whose output is already zero.
-    const oscABypassed = this.oscA ? this.oscA.getParams().bypass === true : false;
-    const oscBBypassed = this.oscB ? this.oscB.getParams().bypass === true : false;
-    const droneBypassed = this.drone ? this.drone.getParams().bypass === true : false;
-    const reverbBypassed = this.reverb ? this.reverb.getParams().bypass === true : false;
-    const delayBypassed = this.delay ? this.delay.getParams().bypass === true : false;
-    const driveBypassed = this.drive ? this.drive.getParams().bypass === true : false;
-    const granularBypassed = this.granular ? this.granular.getParams().bypass === true : false;
-
     // 1. Master Volume Modulation (Stage Env / Master Fader)
     const masterRoute = this.modulationRoutes['master-fader'];
     if (masterRoute && masterRoute.source !== 'manual') {
@@ -859,9 +863,18 @@ export class AudioEngine implements AudioEngineApi {
       }
     }
 
-    // 1b. BUS A & BUS B Master Fader Modulation
-    const cosA = Math.cos(this.currentBusMix * Math.PI * 0.5);
-    const sinB = Math.sin(this.currentBusMix * Math.PI * 0.5);
+    // 1b. BUS A / BUS B Master Fader & Bus Mix Modulation
+    const busMixRoute = this.modulationRoutes['bus-mix'];
+    let effectiveBusMix = this.currentBusMix;
+    if (busMixRoute && busMixRoute.source !== 'manual') {
+      const liveVal = this.computeRouteLiveValue(busMixRoute, stage, stageProgress, breathMacro);
+      const offset = busMixRoute.bipolar
+        ? liveVal * busMixRoute.depth * 0.5
+        : (liveVal - 0.5) * busMixRoute.depth;
+      effectiveBusMix = Math.max(0, Math.min(1, this.currentBusMix + offset));
+    }
+    const cosA = Math.cos(effectiveBusMix * Math.PI * 0.5);
+    const sinB = Math.sin(effectiveBusMix * Math.PI * 0.5);
     const baseLevelA = this.effectsState.busLevelA ?? 1.0;
     const baseLevelB = this.effectsState.busLevelB ?? 1.0;
 
@@ -899,161 +912,135 @@ export class AudioEngine implements AudioEngineApi {
       this.scheduleParamGuarded('busB.gain', this.busGainB.gain, sinB * effectiveLevelB, now, 0.008, AudioEngine.MOD_EPS.gain);
     }
 
-    // 2 & 3. Filter Cutoff and Resonance Modulation across all active Filter instances (Single & Multi-Instance)
-    // Rebuild cached filter list only when modules change to avoid 60Hz `instanceof` scans.
+    // 2. Rebuild cached per-type effect lists only when effectModules changes
+    // to avoid 60Hz `instanceof` scans in the modulation loop.
     if (this.filterModuleCacheDirty) {
       this.filterModuleCache = [];
+      this.gainModuleCache = [];
+      this.driveModuleCache = [];
+      this.delayModuleCache = [];
+      this.reverbModuleCache = [];
       for (const [effId, modNode] of this.effectModules.entries()) {
         if (modNode instanceof MultimodeFilter) {
           this.filterModuleCache.push({ id: effId, node: modNode });
+        } else if (modNode instanceof GainModule) {
+          this.gainModuleCache.push({ id: effId, node: modNode });
+        } else if (modNode instanceof DriveModule) {
+          this.driveModuleCache.push({ id: effId, node: modNode });
+        } else if (modNode instanceof StereoDelay) {
+          this.delayModuleCache.push({ id: effId, node: modNode });
+        } else if (modNode instanceof ConvolverReverb) {
+          this.reverbModuleCache.push({ id: effId, node: modNode });
         }
       }
       this.filterModuleCacheDirty = false;
     }
+
+    // 2a. Filter Cutoff and Resonance Modulation across all active Filter instances
     for (const { id: effId, node: modNode } of this.filterModuleCache) {
-      {
-        // Skip modulation writes for bypassed filters — they produce no audible output,
-        // so pushing cutoff/resonance updates only burns main-thread scheduling work.
-        const instParams = modNode.getParams();
-        if (instParams.bypass === true) continue;
+      const instParams = modNode.getParams();
+      if (instParams.bypass === true) continue;
 
-        const isSingleton = effId === 'filter';
-        const cutoffKnobId = isSingleton ? 'filter-cutoff' : `${effId}-cutoff`;
-        const resKnobId = isSingleton ? 'filter-resonance' : `${effId}-resonance`;
+      const isSingleton = effId === 'filter';
+      const cutoffKnobId = isSingleton ? 'filter-cutoff' : `${effId}-cutoff`;
+      const resKnobId = isSingleton ? 'filter-resonance' : `${effId}-resonance`;
 
-        const instCutoffRoute = this.modulationRoutes[cutoffKnobId] ?? (isSingleton ? this.modulationRoutes['filter-cutoff'] : undefined);
-        const instResRoute = this.modulationRoutes[resKnobId] ?? (isSingleton ? this.modulationRoutes['filter-resonance'] : undefined);
+      const instCutoffRoute = this.modulationRoutes[cutoffKnobId];
+      const instResRoute = this.modulationRoutes[resKnobId];
 
-        const currentParams = instParams;
-        const instBaseParams = this.effectModuleParams.get(effId) || currentParams;
-        const instBaseCutoff = instBaseParams.cutoff ?? (isSingleton ? baseCutoff : 2000);
-        const instBaseRes = instBaseParams.resonance ?? (isSingleton ? baseResonance : 1.0);
+      const currentParams = instParams;
+      const instBaseParams = this.effectModuleParams.get(effId) || currentParams;
+      const instBaseCutoff = instBaseParams.cutoff ?? (isSingleton ? baseCutoff : 2000);
+      const instBaseRes = instBaseParams.resonance ?? (isSingleton ? baseResonance : 1.0);
 
-        // Cutoff modulation
-        if (instCutoffRoute && instCutoffRoute.source !== 'manual') {
-          const liveVal = this.computeRouteLiveValue(instCutoffRoute, stage, stageProgress, breathMacro);
-          const modCutoff = Math.max(60, Math.min(18000, instBaseCutoff * Math.pow(2, liveVal * instCutoffRoute.depth * 2.5)));
-          if (Math.abs(modCutoff - currentParams.cutoff) > 0.5) {
-            modNode.setParams({ cutoff: modCutoff });
-          }
-        } else if (Math.abs(instBaseCutoff - currentParams.cutoff) > 0.5) {
-          modNode.setParams({ cutoff: instBaseCutoff });
+      if (instCutoffRoute && instCutoffRoute.source !== 'manual') {
+        const liveVal = this.computeRouteLiveValue(instCutoffRoute, stage, stageProgress, breathMacro);
+        const modCutoff = Math.max(60, Math.min(18000, instBaseCutoff * Math.pow(2, liveVal * instCutoffRoute.depth * 2.5)));
+        if (Math.abs(modCutoff - currentParams.cutoff) > 0.5) {
+          modNode.setParams({ cutoff: modCutoff });
         }
+      } else if (Math.abs(instBaseCutoff - currentParams.cutoff) > 0.5) {
+        modNode.setParams({ cutoff: instBaseCutoff });
+      }
 
-        // Resonance modulation
-        if (instResRoute && instResRoute.source !== 'manual') {
-          const liveVal = this.computeRouteLiveValue(instResRoute, stage, stageProgress, breathMacro);
-          const modRes = Math.max(0.1, Math.min(24, instBaseRes * (1 + liveVal * instResRoute.depth)));
-          if (Math.abs(modRes - currentParams.resonance) > 0.01) {
-            modNode.setParams({ resonance: modRes });
-          }
-        } else if (Math.abs(instBaseRes - currentParams.resonance) > 0.01) {
-          modNode.setParams({ resonance: instBaseRes });
+      if (instResRoute && instResRoute.source !== 'manual') {
+        const liveVal = this.computeRouteLiveValue(instResRoute, stage, stageProgress, breathMacro);
+        const modRes = Math.max(0.1, Math.min(24, instBaseRes * (1 + liveVal * instResRoute.depth)));
+        if (Math.abs(modRes - currentParams.resonance) > 0.01) {
+          modNode.setParams({ resonance: modRes });
+        }
+      } else if (Math.abs(instBaseRes - currentParams.resonance) > 0.01) {
+        modNode.setParams({ resonance: instBaseRes });
+      }
+    }
+
+    // 2b. Reverb & Delay Wet Mix Modulation across all active instances
+    const applyMixMod = (
+      cache: Array<{ id: string; node: StereoDelay | ConvolverReverb }>,
+      singletonType: 'delay' | 'reverb',
+      fallbackMix: number
+    ) => {
+      for (const { id: effId, node: modNode } of cache) {
+        if (modNode.getParams().bypass === true) continue;
+        const knobId = effId === singletonType ? `${singletonType}-mix` : `${effId}-mix`;
+        const mixRoute = this.modulationRoutes[knobId];
+        const baseMix = effId === singletonType
+          ? this.effectsState[singletonType].mix
+          : (this.effectModuleParams.get(effId)?.mix ?? fallbackMix);
+        let targetMix = baseMix;
+        if (mixRoute && mixRoute.source !== 'manual') {
+          const liveVal = this.computeRouteLiveValue(mixRoute, stage, stageProgress, breathMacro);
+          targetMix = Math.max(0, Math.min(1, baseMix * ((1 - mixRoute.depth) + mixRoute.depth * liveVal)));
+        }
+        if (this.shouldSendSubModuleParams(effId, { mix: targetMix }, AudioEngine.MOD_EPS.mixLevel)) {
+          modNode.setParams({ mix: targetMix });
         }
       }
-    }
+    };
+    applyMixMod(this.reverbModuleCache, 'reverb', 0.3);
+    applyMixMod(this.delayModuleCache, 'delay', 0.25);
 
-    // 4. OSC B Noise Color Modulation (skipped when oscB is bypassed — no audible output)
-    if (!oscBBypassed) {
-      const colorRoute = this.modulationRoutes['oscb-color'];
-      let targetColor: number;
-      if (colorRoute && colorRoute.source !== 'manual') {
-        const liveVal = this.computeRouteLiveValue(colorRoute, stage, stageProgress, breathMacro);
-        targetColor = Math.max(0, Math.min(1, baseNoiseColor * (1 + (liveVal - 0.5) * colorRoute.depth)));
-      } else {
-        targetColor = baseNoiseColor;
+    // 2c. Drive Saturation Modulation across all active Drive instances
+    for (const { id: effId, node: modNode } of this.driveModuleCache) {
+      if (modNode.getParams().bypass === true) continue;
+      const knobId = effId === 'drive' ? 'drive-amount' : `${effId}-amount`;
+      const driveRoute = this.modulationRoutes[knobId];
+      const baseAmount = effId === 'drive'
+        ? this.effectsState.drive.amount
+        : (this.effectModuleParams.get(effId)?.amount ?? 0.25);
+      let targetDriveAmount = baseAmount;
+      if (driveRoute && driveRoute.source !== 'manual') {
+        const liveVal = this.computeRouteLiveValue(driveRoute, stage, stageProgress, breathMacro);
+        targetDriveAmount = Math.max(0, Math.min(1, baseAmount * (1 + (liveVal - 0.5) * driveRoute.depth)));
       }
-      if (this.shouldSendSubModuleParams('oscB', { color: targetColor }, AudioEngine.MOD_EPS.misc)) {
-        this.oscB.setParams({ color: targetColor });
-      }
-
-      // 5. OSC B Noise Gain Modulation
-      const noiseGainRoute = this.modulationRoutes['oscb-gain'];
-      let targetNoiseGain: number;
-      if (noiseGainRoute && noiseGainRoute.source !== 'manual') {
-        const liveVal = this.computeRouteLiveValue(noiseGainRoute, stage, stageProgress, breathMacro);
-        targetNoiseGain = Math.max(0, Math.min(1, baseNoiseGain * ((1 - noiseGainRoute.depth) + noiseGainRoute.depth * liveVal)));
-      } else {
-        targetNoiseGain = baseNoiseGain;
-      }
-      if (this.shouldSendSubModuleParams('oscB', { gain: targetNoiseGain }, AudioEngine.MOD_EPS.gain)) {
-        this.oscB.setParams({ gain: targetNoiseGain });
+      if (this.shouldSendSubModuleParams(effId, { amount: targetDriveAmount }, AudioEngine.MOD_EPS.misc)) {
+        modNode.setParams({ amount: targetDriveAmount });
       }
     }
 
-    // 6. Sub Drone Gain Modulation (Independent 432Hz Sub Drone)
-    if (this.drone && !droneBypassed) {
-      const droneRoute = this.modulationRoutes['drone-gain'];
-      let targetDroneGain: number;
-      if (droneRoute && droneRoute.source !== 'manual') {
-        const liveVal = this.computeRouteLiveValue(droneRoute, stage, stageProgress, breathMacro);
-        targetDroneGain = Math.max(0, Math.min(1, baseDroneGain * ((1 - droneRoute.depth) + droneRoute.depth * liveVal)));
-      } else {
-        targetDroneGain = baseDroneGain;
-      }
-      if (this.shouldSendSubModuleParams('drone', { gain: targetDroneGain }, AudioEngine.MOD_EPS.gain)) {
-        this.drone.setParams({ gain: targetDroneGain });
-      }
-    }
-
-    // 7-9c. OSC A modulation family — skipped entirely when oscA is bypassed
-    if (!oscABypassed && this.oscA) {
-      // Collect all OSC A targets first so we can issue a single batched setParams
-      // and benefit from the epsilon guard at the engine boundary.
-      const oscATargets: Record<string, number> = {};
-
-      // 7. OSC A Morph & Continuous WT Position Modulation
-      const wtPosRoute = this.modulationRoutes['osca-wt-pos'];
-      const morphRoute = this.modulationRoutes['osca-morph'];
-      if (wtPosRoute && wtPosRoute.source !== 'manual') {
-        const basePos = this.channelStripState.oscA.wtPosition ?? 0.0;
-        const liveVal = this.computeRouteLiveValue(wtPosRoute, stage, stageProgress, breathMacro);
-        const modOffset = (liveVal - (wtPosRoute.bipolar ? 0 : 0.5)) * wtPosRoute.depth * 0.5;
-        oscATargets.wtPosition = Math.max(0, Math.min(1.0, basePos + modOffset));
-      } else if (morphRoute && morphRoute.source !== 'manual') {
-        const baseMorph = this.channelStripState.oscA.morphDepth ?? 0.7;
-        const liveVal = this.computeRouteLiveValue(morphRoute, stage, stageProgress, breathMacro);
-        oscATargets.morphDepth = Math.max(0, Math.min(1, baseMorph * (1 + (liveVal - 0.5) * morphRoute.depth)));
-      }
-
-      // 8. OSC A Harmonics Modulation
-      const harmRoute = this.modulationRoutes['osca-harmonics'];
-      if (harmRoute && harmRoute.source !== 'manual') {
-        const baseHarm = this.channelStripState.oscA.harmonics ?? 0.5;
-        const liveVal = this.computeRouteLiveValue(harmRoute, stage, stageProgress, breathMacro);
-        oscATargets.harmonics = Math.max(0, Math.min(1, baseHarm * (1 + (liveVal - 0.5) * harmRoute.depth)));
-      }
-
-      // 9. OSC A Level Gain Modulation
-      const oscaGainRoute = this.modulationRoutes['osca-gain'];
-      if (oscaGainRoute && oscaGainRoute.source !== 'manual') {
-        const baseGain = this.channelStripState.oscA.gain ?? 0.7;
-        const liveVal = this.computeRouteLiveValue(oscaGainRoute, stage, stageProgress, breathMacro);
-        oscATargets.gain = Math.max(0, Math.min(1, baseGain * ((1 - oscaGainRoute.depth) + oscaGainRoute.depth * liveVal)));
-      }
-
-      // 9b. OSC A Warp Modulation
-      const oscaWarpRoute = this.modulationRoutes['osca-warp'];
-      if (oscaWarpRoute && oscaWarpRoute.source !== 'manual') {
-        const baseWarp = this.channelStripState.oscA.warp ?? 0.0;
-        const liveVal = this.computeRouteLiveValue(oscaWarpRoute, stage, stageProgress, breathMacro);
-        oscATargets.warp = Math.max(0, Math.min(1, baseWarp + (liveVal - 0.5) * oscaWarpRoute.depth));
-      }
-
-      // 9c. OSC A Pan Modulation
-      const oscaPanRoute = this.modulationRoutes['osca-pan'];
-      if (oscaPanRoute && oscaPanRoute.source !== 'manual') {
-        const basePan = this.channelStripState.oscA.pan ?? 0.0;
-        const liveVal = this.computeRouteLiveValue(oscaPanRoute, stage, stageProgress, breathMacro);
-        oscATargets.pan = Math.max(-1.0, Math.min(1.0, basePan + liveVal * oscaPanRoute.depth));
-      }
-
-      if (Object.keys(oscATargets).length > 0 && this.shouldSendSubModuleParams('oscA', oscATargets, AudioEngine.MOD_EPS.misc)) {
-        this.oscA.setParams(oscATargets as Partial<ChannelStripParams['oscA']>);
+    // 2d. Preamp Gain Modulation across all active Gain instances
+    for (const { id: effId, node: modNode } of this.gainModuleCache) {
+      const instParams = modNode.getParams();
+      if (instParams.bypass === true) continue;
+      const knobId = effId === 'gain' ? 'preamp-gain' : `${effId}-gain`;
+      const gainRoute = this.modulationRoutes[knobId];
+      const baseGain = effId === 'gain'
+        ? (this.effectsState.gain?.value ?? 0.0)
+        : (this.effectModuleParams.get(effId)?.value ?? 0.0);
+      const currentGain = instParams.value;
+      if (gainRoute && gainRoute.source !== 'manual') {
+        const liveVal = this.computeRouteLiveValue(gainRoute, stage, stageProgress, breathMacro);
+        const modOffset = (liveVal - (gainRoute.bipolar ? 0 : 0.5)) * gainRoute.depth * 18.0;
+        const modGain = Math.max(-12.0, Math.min(24.0, baseGain + modOffset));
+        if (Math.abs(modGain - currentGain) > 0.01) {
+          modNode.setParams({ value: modGain });
+        }
+      } else if (Math.abs(baseGain - currentGain) > 0.01) {
+        modNode.setParams({ value: baseGain });
       }
     }
 
-    // 10. Master Stereo Pan Modulation
+    // 3. Master Stereo Pan Modulation
     const panRoute = this.modulationRoutes['master-pan'];
     const basePan = this.effectsState.masterPan ?? 0.0;
     if (panRoute && panRoute.source !== 'manual' && this.panner) {
@@ -1064,151 +1051,209 @@ export class AudioEngine implements AudioEngineApi {
       this.scheduleParamGuarded('master.pan', this.panner.pan, basePan, now, 0.008, AudioEngine.MOD_EPS.pan);
     }
 
-    // 11. OSC A Detune Modulation
-    const detuneRoute = this.modulationRoutes['osca-detune'];
-    if (!oscABypassed && detuneRoute && detuneRoute.source !== 'manual' && this.oscA) {
-      const baseDetune = this.channelStripState.oscA.detune ?? 0;
-      const liveVal = this.computeRouteLiveValue(detuneRoute, stage, stageProgress, breathMacro);
-      const modDetune = Math.max(-50, Math.min(50, baseDetune + liveVal * detuneRoute.depth * 25));
-      if (this.shouldSendSubModuleParams('oscA', { detune: modDetune }, 0.05)) {
-        this.oscA.setParams({ detune: modDetune });
-      }
-    }
+    // 4. Multi-instance Sound Source Modulation across all active source nodes
+    for (const [srcId, srcNode] of this.sources.entries()) {
+      if (srcNode.getParams().bypass === true) continue;
 
-    // 12. Drone Pitch Drift Modulation
-    if (!droneBypassed) {
-      const driftRoute = this.modulationRoutes['drone-drift'];
-      let targetDrift: number | undefined;
-      if (driftRoute && driftRoute.source !== 'manual' && this.drone) {
-        const baseDrift = this.channelStripState.drone.pitchDrift ?? 0.5;
-        const liveVal = this.computeRouteLiveValue(driftRoute, stage, stageProgress, breathMacro);
-        targetDrift = Math.max(0, Math.min(1, baseDrift + (liveVal - (driftRoute.bipolar ? 0 : 0.5)) * driftRoute.depth));
-      } else if (this.drone && this.channelStripState.drone.pitchDrift !== undefined) {
-        targetDrift = this.channelStripState.drone.pitchDrift;
-      }
-      if (targetDrift !== undefined && this.drone && this.shouldSendSubModuleParams('drone', { pitchDrift: targetDrift }, AudioEngine.MOD_EPS.misc)) {
-        this.drone.setParams({ pitchDrift: targetDrift });
-      }
-    }
+      if (srcNode instanceof OscAChannel) {
+        const isSingleton = srcId === 'oscA';
+        const oscState = isSingleton
+          ? this.channelStripState.oscA
+          : { ...DEFAULT_OSC_A_PARAMS, ...DEFAULT_CHANNEL_STRIP.oscA, ...(this.channelStripState.instances?.[srcId] || {}) };
+        const prefix = isSingleton ? 'osca' : srcId;
+        const oscATargets: Record<string, number> = {};
 
-    // 13. Reverb Wet Mix Modulation
-    if (!reverbBypassed) {
-      const reverbMixRoute = this.modulationRoutes['reverb-mix'];
-      let targetReverbMix: number | undefined;
-      if (reverbMixRoute && reverbMixRoute.source !== 'manual' && this.reverb) {
-        const baseMix = this.effectsState.reverb.mix;
-        const liveVal = this.computeRouteLiveValue(reverbMixRoute, stage, stageProgress, breathMacro);
-        targetReverbMix = Math.max(0, Math.min(1, baseMix * ((1 - reverbMixRoute.depth) + reverbMixRoute.depth * liveVal)));
-      } else if (this.reverb) {
-        targetReverbMix = this.effectsState.reverb.mix;
-      }
-      if (targetReverbMix !== undefined && this.reverb && this.shouldSendSubModuleParams('reverb', { mix: targetReverbMix }, AudioEngine.MOD_EPS.mixLevel)) {
-        this.reverb.setParams({ mix: targetReverbMix });
-      }
-    }
-
-    // 14. Delay Wet Mix Modulation
-    if (!delayBypassed) {
-      const delayMixRoute = this.modulationRoutes['delay-mix'];
-      let targetDelayMix: number | undefined;
-      if (delayMixRoute && delayMixRoute.source !== 'manual' && this.delay) {
-        const baseMix = this.effectsState.delay.mix;
-        const liveVal = this.computeRouteLiveValue(delayMixRoute, stage, stageProgress, breathMacro);
-        targetDelayMix = Math.max(0, Math.min(1, baseMix * ((1 - delayMixRoute.depth) + delayMixRoute.depth * liveVal)));
-      } else if (this.delay) {
-        targetDelayMix = this.effectsState.delay.mix;
-      }
-      if (targetDelayMix !== undefined && this.delay && this.shouldSendSubModuleParams('delay', { mix: targetDelayMix }, AudioEngine.MOD_EPS.mixLevel)) {
-        this.delay.setParams({ mix: targetDelayMix });
-      }
-    }
-
-    // 15. Drive Saturation Modulation
-    if (!driveBypassed) {
-      const driveRoute = this.modulationRoutes['drive-amount'];
-      let targetDriveAmount: number | undefined;
-      if (driveRoute && driveRoute.source !== 'manual' && this.drive) {
-        const baseAmount = this.effectsState.drive.amount;
-        const liveVal = this.computeRouteLiveValue(driveRoute, stage, stageProgress, breathMacro);
-        targetDriveAmount = Math.max(0, Math.min(1, baseAmount * (1 + (liveVal - 0.5) * driveRoute.depth)));
-      } else if (this.drive) {
-        targetDriveAmount = this.effectsState.drive.amount;
-      }
-      if (targetDriveAmount !== undefined && this.drive && this.shouldSendSubModuleParams('drive', { amount: targetDriveAmount }, AudioEngine.MOD_EPS.misc)) {
-        this.drive.setParams({ amount: targetDriveAmount });
-      }
-    }
-
-    // 16. Preamp Gain Modulation
-    const gainRoute = this.modulationRoutes['preamp-gain'];
-    if (this.gainModule && this.gainModule.getParams().bypass !== true) {
-      const currentGain = this.gainModule.getParams().value;
-      if (gainRoute && gainRoute.source !== 'manual') {
-        const baseGain = this.effectsState.gain?.value ?? 0.0;
-        const liveVal = this.computeRouteLiveValue(gainRoute, stage, stageProgress, breathMacro);
-        const modOffset = (liveVal - (gainRoute.bipolar ? 0 : 0.5)) * gainRoute.depth * 18.0;
-        const modGain = Math.max(-12.0, Math.min(24.0, baseGain + modOffset));
-        if (Math.abs(modGain - currentGain) > 0.01) {
-          this.gainModule.setParams({ value: modGain });
+        const wtPosRoute = this.modulationRoutes[`${prefix}-wt-pos`];
+        const morphRoute = this.modulationRoutes[`${prefix}-morph`];
+        if (wtPosRoute && wtPosRoute.source !== 'manual') {
+          const basePos = oscState.wtPosition ?? 0.0;
+          const liveVal = this.computeRouteLiveValue(wtPosRoute, stage, stageProgress, breathMacro);
+          const modOffset = (liveVal - (wtPosRoute.bipolar ? 0 : 0.5)) * wtPosRoute.depth * 0.5;
+          oscATargets.wtPosition = Math.max(0, Math.min(1.0, basePos + modOffset));
+          this.activeModulatedOscAKeys.add(`${srcId}:wtPosition`);
+          if (this.activeModulatedOscAKeys.has(`${srcId}:morphDepth`)) {
+            oscATargets.morphDepth = oscState.morphDepth ?? 0.7;
+            this.activeModulatedOscAKeys.delete(`${srcId}:morphDepth`);
+          }
+        } else {
+          if (this.activeModulatedOscAKeys.has(`${srcId}:wtPosition`)) {
+            oscATargets.wtPosition = oscState.wtPosition ?? 0.0;
+            this.activeModulatedOscAKeys.delete(`${srcId}:wtPosition`);
+          }
+          if (morphRoute && morphRoute.source !== 'manual') {
+            const baseMorph = oscState.morphDepth ?? 0.7;
+            const liveVal = this.computeRouteLiveValue(morphRoute, stage, stageProgress, breathMacro);
+            oscATargets.morphDepth = Math.max(0, Math.min(1, baseMorph * (1 + (liveVal - 0.5) * morphRoute.depth)));
+            this.activeModulatedOscAKeys.add(`${srcId}:morphDepth`);
+          } else if (this.activeModulatedOscAKeys.has(`${srcId}:morphDepth`)) {
+            oscATargets.morphDepth = oscState.morphDepth ?? 0.7;
+            this.activeModulatedOscAKeys.delete(`${srcId}:morphDepth`);
+          }
         }
-      } else if (this.effectsState.gain?.value !== undefined) {
-        if (Math.abs(this.effectsState.gain.value - currentGain) > 0.01) {
-          this.gainModule.setParams({ value: this.effectsState.gain.value });
+
+        const applyOscAScalar = (
+          paramKey: string,
+          routeKey: string,
+          baseVal: number,
+          calc: (route: ModulationRoute, liveVal: number, base: number) => number
+        ) => {
+          const trackKey = `${srcId}:${paramKey}`;
+          const route = this.modulationRoutes[routeKey];
+          if (route && route.source !== 'manual') {
+            const liveVal = this.computeRouteLiveValue(route, stage, stageProgress, breathMacro);
+            oscATargets[paramKey] = calc(route, liveVal, baseVal);
+            this.activeModulatedOscAKeys.add(trackKey);
+          } else if (this.activeModulatedOscAKeys.has(trackKey)) {
+            oscATargets[paramKey] = baseVal;
+            this.activeModulatedOscAKeys.delete(trackKey);
+          }
+        };
+
+        applyOscAScalar('harmonics', `${prefix}-harmonics`, oscState.harmonics ?? 0.5, (r, v, b) =>
+          Math.max(0, Math.min(1, b * (1 + (v - 0.5) * r.depth)))
+        );
+        applyOscAScalar('gain', `${prefix}-gain`, oscState.gain ?? 0.7, (r, v, b) =>
+          Math.max(0, Math.min(1, b * ((1 - r.depth) + r.depth * v)))
+        );
+        applyOscAScalar('warp', `${prefix}-warp`, oscState.warp ?? 0.0, (r, v, b) =>
+          Math.max(0, Math.min(1, b + (v - 0.5) * r.depth))
+        );
+        applyOscAScalar('pan', `${prefix}-pan`, oscState.pan ?? 0.0, (r, v, b) =>
+          Math.max(-1.0, Math.min(1.0, b + v * r.depth))
+        );
+        applyOscAScalar('detune', `${prefix}-detune`, oscState.detune ?? oscState.fine ?? 0, (r, v, b) =>
+          Math.max(-50, Math.min(50, b + v * r.depth * 25))
+        );
+        applyOscAScalar('unisonDetune', `${prefix}-unison-detune`, oscState.unisonDetune ?? 0.25, (r, v, b) =>
+          Math.max(0, Math.min(1, b + (v - (r.bipolar ? 0 : 0.5)) * r.depth))
+        );
+
+        if (Object.keys(oscATargets).length > 0 && this.shouldSendSubModuleParams(srcId, oscATargets, AudioEngine.MOD_EPS.misc)) {
+          srcNode.setParams(oscATargets as Partial<ChannelStripParams['oscA']>);
         }
-      }
-    }
+      } else if (srcNode instanceof OscBChannel) {
+        const isSingleton = srcId === 'oscB';
+        const instState = isSingleton ? null : this.channelStripState.instances?.[srcId];
+        const bColor = isSingleton ? baseNoiseColor : (instState?.color ?? DEFAULT_CHANNEL_STRIP.oscB.color);
+        const bGain = isSingleton ? baseNoiseGain : (instState?.gain ?? DEFAULT_CHANNEL_STRIP.oscB.gain);
+        const colorRoute = this.modulationRoutes[isSingleton ? 'oscb-color' : `${srcId}-color`];
+        const gainRoute = this.modulationRoutes[isSingleton ? 'oscb-gain' : `${srcId}-gain`];
 
-    // 17-20. Granular Rate, Density, Gain & Scan Position Modulation (batched single update)
-    // Skip when granular is bypassed — GranularChannel already stops its scheduler on bypass,
-    // so pushing setParams to it is wasted main-thread work.
-    if (this.granular && !granularBypassed) {
-      const granState = this.channelStripState.granular;
-      const granularUpdates: Partial<NonNullable<ChannelStripParams['granular']>> = {};
-
-      const granularRateRoute = this.modulationRoutes['granular-rate'];
-      if (granularRateRoute && granularRateRoute.source !== 'manual') {
-        const baseRate = granState?.rate ?? 1.5;
-        const liveVal = this.computeRouteLiveValue(granularRateRoute, stage, stageProgress, breathMacro);
-        granularUpdates.rate = Math.max(0.1, Math.min(50.0, baseRate * (1 + (liveVal - 0.5) * granularRateRoute.depth)));
-      } else if (granState?.rate !== undefined) {
-        granularUpdates.rate = granState.rate;
-      }
-
-      const granularDensityRoute = this.modulationRoutes['granular-density'];
-      if (granularDensityRoute && granularDensityRoute.source !== 'manual') {
-        const baseDensity = granState?.density ?? 8;
-        const liveVal = this.computeRouteLiveValue(granularDensityRoute, stage, stageProgress, breathMacro);
-        granularUpdates.density = Math.max(1, Math.min(32, Math.round(baseDensity * (1 + (liveVal - 0.5) * granularDensityRoute.depth))));
-      } else if (granState?.density !== undefined) {
-        granularUpdates.density = granState.density;
-      }
-
-      const granularGainRoute = this.modulationRoutes['granular-gain'];
-      if (granularGainRoute && granularGainRoute.source !== 'manual') {
-        const baseGain = granState?.gain ?? 0.75;
-        const liveVal = this.computeRouteLiveValue(granularGainRoute, stage, stageProgress, breathMacro);
-        granularUpdates.gain = Math.max(0.0, Math.min(1.0, baseGain * ((1 - granularGainRoute.depth) + granularGainRoute.depth * liveVal)));
-      } else if (granState?.gain !== undefined) {
-        granularUpdates.gain = granState.gain;
-      }
-
-      const granularPosRoute = this.modulationRoutes['granular-position'];
-      if (granularPosRoute && granularPosRoute.source !== 'manual') {
-        const basePos = granState?.position ?? 0.26;
-        const liveVal = this.computeRouteLiveValue(granularPosRoute, stage, stageProgress, breathMacro);
-        granularUpdates.position = Math.max(0.0, Math.min(1.0, basePos + (liveVal - 0.5) * granularPosRoute.depth));
-      } else if (granState?.position !== undefined) {
-        granularUpdates.position = granState.position;
-      }
-
-      if (Object.keys(granularUpdates).length > 0) {
-        const numericUpdates: Record<string, number> = {};
-        for (const k of Object.keys(granularUpdates)) {
-          const v = (granularUpdates as Record<string, unknown>)[k];
-          if (typeof v === 'number') numericUpdates[k] = v;
+        let targetColor = bColor;
+        if (colorRoute && colorRoute.source !== 'manual') {
+          const liveVal = this.computeRouteLiveValue(colorRoute, stage, stageProgress, breathMacro);
+          targetColor = Math.max(0, Math.min(1, bColor * (1 + (liveVal - 0.5) * colorRoute.depth)));
         }
-        if (Object.keys(numericUpdates).length > 0 && this.shouldSendSubModuleParams('granular', numericUpdates, AudioEngine.MOD_EPS.misc)) {
-          this.granular.setParams(granularUpdates);
+        if (this.shouldSendSubModuleParams(srcId, { color: targetColor }, AudioEngine.MOD_EPS.misc)) {
+          srcNode.setParams({ color: targetColor });
+        }
+
+        let targetNoiseGain = bGain;
+        if (gainRoute && gainRoute.source !== 'manual') {
+          const liveVal = this.computeRouteLiveValue(gainRoute, stage, stageProgress, breathMacro);
+          targetNoiseGain = Math.max(0, Math.min(1, bGain * ((1 - gainRoute.depth) + gainRoute.depth * liveVal)));
+        }
+        if (this.shouldSendSubModuleParams(srcId, { gain: targetNoiseGain }, AudioEngine.MOD_EPS.gain)) {
+          srcNode.setParams({ gain: targetNoiseGain });
+        }
+      } else if (srcNode instanceof DroneChannel) {
+        const isSingleton = srcId === 'drone';
+        const instState = isSingleton ? this.channelStripState.drone : this.channelStripState.instances?.[srcId];
+        const bGain = isSingleton ? baseDroneGain : (instState?.gain ?? DEFAULT_CHANNEL_STRIP.drone.gain);
+        const bDrift = instState?.pitchDrift ?? DEFAULT_CHANNEL_STRIP.drone.pitchDrift;
+        const gainRoute = this.modulationRoutes[isSingleton ? 'drone-gain' : `${srcId}-gain`];
+        const driftRoute = this.modulationRoutes[isSingleton ? 'drone-drift' : `${srcId}-drift`];
+
+        let targetDroneGain = bGain;
+        if (gainRoute && gainRoute.source !== 'manual') {
+          const liveVal = this.computeRouteLiveValue(gainRoute, stage, stageProgress, breathMacro);
+          targetDroneGain = Math.max(0, Math.min(1, bGain * ((1 - gainRoute.depth) + gainRoute.depth * liveVal)));
+        }
+        if (this.shouldSendSubModuleParams(srcId, { gain: targetDroneGain }, AudioEngine.MOD_EPS.gain)) {
+          srcNode.setParams({ gain: targetDroneGain });
+        }
+
+        let targetDrift = bDrift;
+        if (driftRoute && driftRoute.source !== 'manual') {
+          const liveVal = this.computeRouteLiveValue(driftRoute, stage, stageProgress, breathMacro);
+          targetDrift = Math.max(0, Math.min(1, bDrift + (liveVal - (driftRoute.bipolar ? 0 : 0.5)) * driftRoute.depth));
+        }
+        if (this.shouldSendSubModuleParams(srcId, { pitchDrift: targetDrift }, AudioEngine.MOD_EPS.misc)) {
+          srcNode.setParams({ pitchDrift: targetDrift });
+        }
+      } else if (srcNode instanceof AmbientChannel) {
+        const isSingleton = srcId === 'ambient';
+        const instState = isSingleton ? this.channelStripState.ambient : this.channelStripState.instances?.[srcId];
+        const bGain = instState?.gain ?? 0.5;
+        const gainRoute = this.modulationRoutes[isSingleton ? 'ambient-gain' : `${srcId}-gain`];
+
+        let targetGain = bGain;
+        if (gainRoute && gainRoute.source !== 'manual') {
+          const liveVal = this.computeRouteLiveValue(gainRoute, stage, stageProgress, breathMacro);
+          targetGain = gainRoute.bipolar
+            ? Math.max(0, Math.min(1, bGain * (1 + liveVal * gainRoute.depth)))
+            : Math.max(0, Math.min(1, bGain * ((1 - gainRoute.depth) + gainRoute.depth * liveVal)));
+        }
+        if (this.shouldSendSubModuleParams(srcId, { gain: targetGain }, AudioEngine.MOD_EPS.gain)) {
+          srcNode.setParams({ gain: targetGain });
+        }
+      } else if (srcNode instanceof GranularChannel) {
+        const isSingleton = srcId === 'granular';
+        const granState = isSingleton
+          ? this.channelStripState.granular
+          : this.channelStripState.instances?.[srcId];
+        const prefix = isSingleton ? 'granular' : srcId;
+        const granularUpdates: Record<string, number> = {};
+
+        const rateRoute = this.modulationRoutes[`${prefix}-rate`];
+        if (rateRoute && rateRoute.source !== 'manual') {
+          const baseRate = granState?.rate ?? DEFAULT_GRANULAR_PARAMS.rate ?? 1.5;
+          const liveVal = this.computeRouteLiveValue(rateRoute, stage, stageProgress, breathMacro);
+          granularUpdates.rate = Math.max(0.1, Math.min(50.0, baseRate * (1 + (liveVal - 0.5) * rateRoute.depth)));
+        } else {
+          granularUpdates.rate = granState?.rate ?? DEFAULT_GRANULAR_PARAMS.rate ?? 1.5;
+        }
+
+        const densityRoute = this.modulationRoutes[`${prefix}-density`];
+        if (densityRoute && densityRoute.source !== 'manual') {
+          const baseDensity = granState?.density ?? DEFAULT_GRANULAR_PARAMS.density ?? 8;
+          const liveVal = this.computeRouteLiveValue(densityRoute, stage, stageProgress, breathMacro);
+          granularUpdates.density = Math.max(1, Math.min(32, Math.round(baseDensity * (1 + (liveVal - 0.5) * densityRoute.depth))));
+        } else {
+          granularUpdates.density = granState?.density ?? DEFAULT_GRANULAR_PARAMS.density ?? 8;
+        }
+
+        const gainRoute = this.modulationRoutes[`${prefix}-gain`];
+        if (gainRoute && gainRoute.source !== 'manual') {
+          const baseGain = granState?.gain ?? DEFAULT_GRANULAR_PARAMS.gain ?? 0.75;
+          const liveVal = this.computeRouteLiveValue(gainRoute, stage, stageProgress, breathMacro);
+          granularUpdates.gain = Math.max(0.0, Math.min(1.0, baseGain * ((1 - gainRoute.depth) + gainRoute.depth * liveVal)));
+        } else {
+          granularUpdates.gain = granState?.gain ?? DEFAULT_GRANULAR_PARAMS.gain ?? 0.75;
+        }
+
+        const levelRoute = this.modulationRoutes[`${prefix}-master-level`];
+        if (levelRoute && levelRoute.source !== 'manual') {
+          const baseLevel = granState?.level ?? DEFAULT_GRANULAR_PARAMS.level ?? 1.0;
+          const liveVal = this.computeRouteLiveValue(levelRoute, stage, stageProgress, breathMacro);
+          granularUpdates.level = levelRoute.bipolar
+            ? Math.max(0.0, Math.min(1.0, baseLevel * (1 + liveVal * levelRoute.depth)))
+            : Math.max(0.0, Math.min(1.0, baseLevel * ((1 - levelRoute.depth) + levelRoute.depth * liveVal)));
+        } else {
+          granularUpdates.level = granState?.level ?? DEFAULT_GRANULAR_PARAMS.level ?? 1.0;
+        }
+
+        const posRoute = this.modulationRoutes[`${prefix}-position`];
+        if (posRoute && posRoute.source !== 'manual') {
+          const basePos = granState?.position ?? DEFAULT_GRANULAR_PARAMS.position ?? 0.26;
+          const liveVal = this.computeRouteLiveValue(posRoute, stage, stageProgress, breathMacro);
+          granularUpdates.position = Math.max(0.0, Math.min(1.0, basePos + (liveVal - 0.5) * posRoute.depth));
+        } else {
+          granularUpdates.position = granState?.position ?? DEFAULT_GRANULAR_PARAMS.position ?? 0.26;
+        }
+
+        if (Object.keys(granularUpdates).length > 0 && this.shouldSendSubModuleParams(srcId, granularUpdates, AudioEngine.MOD_EPS.misc)) {
+          srcNode.setParams(granularUpdates as Partial<NonNullable<ChannelStripParams['granular']>>);
         }
       }
     }
@@ -1218,11 +1263,16 @@ export class AudioEngine implements AudioEngineApi {
    * Loads a curated sound therapy preset into channel strip and effects chain
    */
   loadSoundPreset(presetOrId: SoundPreset | string): void {
-    const preset = typeof presetOrId === 'string' ? getSoundPresetById(presetOrId) : presetOrId;
-    if (!preset) return;
+    const rawPreset = typeof presetOrId === 'string' ? getSoundPresetById(presetOrId) : presetOrId;
+    if (!rawPreset) return;
+    const preset = migratePreset(rawPreset);
     this.isCustomWavetableSelected = true;
+    this.clearModValueCache();
+    this.activeModulatedOscAKeys.clear();
 
+    const rawGranularDefined = typeof rawPreset === 'object' && rawPreset !== null && rawPreset.channelStrip?.granular !== undefined;
     const safeChannelStrip: DeepPartial<ChannelStripParams> = {
+      ...preset.channelStrip,
       oscA: {
         ...DEFAULT_CHANNEL_STRIP.oscA,
         ...preset.channelStrip.oscA,
@@ -1239,12 +1289,12 @@ export class AudioEngine implements AudioEngineApi {
       },
       granular: {
         ...DEFAULT_CHANNEL_STRIP.granular,
-        ...(preset.channelStrip.granular || {}),
-        bypass: preset.channelStrip.granular?.bypass ?? true
+        ...preset.channelStrip.granular,
+        bypass: rawGranularDefined ? (preset.channelStrip.granular?.bypass ?? true) : true
       },
       ambient: {
         ...DEFAULT_CHANNEL_STRIP.ambient,
-        ...(preset.channelStrip.ambient || {}),
+        ...preset.channelStrip.ambient,
         bypass: preset.channelStrip.ambient?.bypass ?? false
       }
     };
@@ -1252,20 +1302,48 @@ export class AudioEngine implements AudioEngineApi {
     const safeEffects: DeepPartial<EffectsChainParams> = {
       ...DEFAULT_EFFECTS_CHAIN,
       ...preset.effects,
-      gain: {
-        ...DEFAULT_EFFECTS_CHAIN.gain,
-        ...(preset.effects?.gain || {})
-      },
-      eq: {
-        ...DEFAULT_EQ_PARAMS,
-        ...(preset.effects?.eq || {}),
-        low: { ...DEFAULT_EQ_PARAMS.low, ...(preset.effects?.eq?.low || {}) },
-        midLow: { ...DEFAULT_EQ_PARAMS.midLow, ...(preset.effects?.eq?.midLow || {}) },
-        midHigh: { ...DEFAULT_EQ_PARAMS.midHigh, ...(preset.effects?.eq?.midHigh || {}) },
-        high: { ...DEFAULT_EQ_PARAMS.high, ...(preset.effects?.eq?.high || {}) },
-        bypass: preset.effects?.eq?.bypass ?? false
-      }
+      lfo: preset.effects?.lfo ?? { bypass: false }
     };
+
+    // Reconcile cloned sound sources against the target preset
+    const targetInstances = preset.channelStrip.instances || {};
+    const targetSourceIds = new Set<string>([
+      'oscA',
+      'granular',
+      'oscB',
+      'drone',
+      'ambient',
+      ...(preset.channelStrip.sourceOrder || []),
+      ...Object.keys(targetInstances)
+    ]);
+    for (const existingId of [...this.sources.keys()]) {
+      if (existingId.includes('_') && !targetSourceIds.has(existingId)) {
+        this.removeSoundSource(existingId);
+      }
+    }
+    this.channelStripState.instances = {};
+    for (const srcId of targetSourceIds) {
+      if (!srcId.includes('_')) continue;
+      const srcType = getSoundSourceType(srcId);
+      const instParams = targetInstances[srcId];
+      const targetLane = (preset.effects?.sourceRoutes?.[srcId] as LaneId | undefined) ?? 'laneA';
+      if (!this.sources.has(srcId)) {
+        this.addSoundSource(srcId, srcType, instParams, targetLane);
+      } else {
+        this.setSourceRoute(srcId as SoundSourceId, targetLane);
+      }
+    }
+
+    const targetEffectIds = new Set<string>([
+      ...(preset.effects?.laneAOrder || DEFAULT_LANE_A_ORDER),
+      ...(preset.effects?.laneBOrder || DEFAULT_LANE_B_ORDER),
+      ...Object.keys(preset.effects?.instances || {})
+    ]);
+    for (const effId of [...this.effectModuleParams.keys()]) {
+      if (effId.includes('_') && !targetEffectIds.has(effId)) {
+        this.effectModuleParams.delete(effId);
+      }
+    }
 
     this.updateChannelStrip(safeChannelStrip);
     this.updateEffects(safeEffects);
@@ -1458,20 +1536,38 @@ export class AudioEngine implements AudioEngineApi {
       if (this.reverb) this.reverb.setParams(params.reverb);
     }
 
+    // 1b. Reconcile lane orders BEFORE dispatching instance parameters so newly attached
+    // modules exist in laneAOrder/laneBOrder and detached modules are not resurrected below.
+    if (Array.isArray(params.laneAOrder) && Array.isArray(params.laneBOrder)) {
+      this.syncLaneOrders(params.laneAOrder as string[], params.laneBOrder as string[]);
+    } else if (Array.isArray(params.laneAOrder)) {
+      this.reorderLaneEffects('laneA', params.laneAOrder as string[]);
+    } else if (Array.isArray(params.laneBOrder)) {
+      this.reorderLaneEffects('laneB', params.laneBOrder as string[]);
+    }
+
     // 2. Dispatch instance-specific parameters to respective nodes (e.g. 'filter_2', 'delay_2', etc.)
+    const isSafeKey = (k: string) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
     const instanceEntries: [string, any][] = [];
     if (params.instances) {
       for (const [id, instParams] of Object.entries(params.instances)) {
-        if (instParams) instanceEntries.push([id, instParams]);
+        if (isSafeKey(id) && instParams) instanceEntries.push([id, instParams]);
       }
     }
     for (const [key, value] of Object.entries(params)) {
-      if (key !== 'instances' && key.includes('_') && value) {
+      if (isSafeKey(key) && key !== 'instances' && key.includes('_') && value) {
         instanceEntries.push([key, value]);
       }
     }
 
     for (const [effId, effParams] of instanceEntries) {
+      const inActiveLane = this.laneAOrder.includes(effId) || this.laneBOrder.includes(effId);
+      // Do not resurrect already-discarded dynamic clones from stale UI payloads;
+      // staged clones (not in active lanes, but still in effectModuleParams) update snapshots only.
+      if (!inActiveLane && !this.effectModuleParams.has(effId)) {
+        continue;
+      }
+
       const baseType = getEffectModuleType(effId);
       const existingParams = this.effectModuleParams.get(effId) || getDefaultEffectParams(baseType);
       let merged: any;
@@ -1488,7 +1584,9 @@ export class AudioEngine implements AudioEngineApi {
         merged = { ...existingParams, ...effParams };
       }
       this.effectModuleParams.set(effId, merged);
-      const targetNode = this.getOrCreateEffectModule(effId);
+      const targetNode = inActiveLane
+        ? this.getOrCreateEffectModule(effId)
+        : this.effectModules.get(effId);
       if (targetNode && typeof targetNode.setParams === 'function') {
         targetNode.setParams(merged);
       }
@@ -1563,26 +1661,6 @@ export class AudioEngine implements AudioEngineApi {
         if (lane && this.sourceRoutes[srcId as SoundSourceId] !== lane) {
           this.setSourceRoute(srcId as SoundSourceId, lane as LaneId);
         }
-      }
-    }
-
-    if (params.laneAOrder) {
-      const isSameA =
-        Array.isArray(params.laneAOrder) &&
-        params.laneAOrder.length === this.laneAOrder.length &&
-        params.laneAOrder.every((id, idx) => id === this.laneAOrder[idx]);
-      if (!isSameA) {
-        this.reorderLaneEffects('laneA', params.laneAOrder as string[]);
-      }
-    }
-
-    if (params.laneBOrder) {
-      const isSameB =
-        Array.isArray(params.laneBOrder) &&
-        params.laneBOrder.length === this.laneBOrder.length &&
-        params.laneBOrder.every((id, idx) => id === this.laneBOrder[idx]);
-      if (!isSameB) {
-        this.reorderLaneEffects('laneB', params.laneBOrder as string[]);
       }
     }
   }
@@ -1754,11 +1832,18 @@ export class AudioEngine implements AudioEngineApi {
    * Returns current active visual grains snapshot ONLY from GranularChannel for Phase Plant Scope visualization.
    * Strictly decoupled from OscAChannel. If granular is bypassed or uninitialized, strictly returns empty array.
    */
-  getVisualGrains(): ParticleVisualGrain[] {
-    if (!this.granular || this.channelStripState.granular?.bypass) {
+  getVisualGrains(sourceId = 'granular'): ParticleVisualGrain[] {
+    const node = sourceId === 'granular' ? this.granular : this.sources.get(sourceId);
+    if (!(node instanceof GranularChannel)) {
       return [];
     }
-    return this.granular.getActiveVisualGrains() ?? [];
+    const isBypass = sourceId === 'granular'
+      ? this.channelStripState.granular?.bypass
+      : (this.channelStripState.instances?.[sourceId]?.bypass ?? node.getParams().bypass);
+    if (isBypass) {
+      return [];
+    }
+    return node.getActiveVisualGrains() ?? [];
   }
 
   getAudioCurrentTime(): number {
@@ -1811,51 +1896,83 @@ export class AudioEngine implements AudioEngineApi {
   }
 
   /**
+   * Synchronizes both lane effect chains atomically: unregisters removed modules from each lane,
+   * disposes orphaned dynamic clones, and wires/reorders remaining modules with 3ms micro-ducking.
+   */
+  private syncLaneOrders(nextLaneA: string[], nextLaneB: string[]): void {
+    const orderA = [...new Set(nextLaneA)];
+    const orderASet = new Set(orderA);
+    const orderB = [...new Set(nextLaneB)].filter(id => !orderASet.has(id));
+    const keptSet = new Set([...orderA, ...orderB]);
+
+    const sameA = orderA.length === this.laneAOrder.length && orderA.every((id, i) => id === this.laneAOrder[i]);
+    const sameB = orderB.length === this.laneBOrder.length && orderB.every((id, i) => id === this.laneBOrder[i]);
+    if (sameA && sameB) return;
+
+    const previousAll = new Set([...this.laneAOrder, ...this.laneBOrder]);
+
+    // Unregister effects that are leaving each lane before reordering
+    if (this.effectChainA) {
+      for (const prevId of this.laneAOrder) {
+        if (!orderASet.has(prevId)) {
+          this.effectChainA.unregisterEffect(prevId);
+        }
+      }
+    }
+    const orderBSet = new Set(orderB);
+    if (this.effectChainB) {
+      for (const prevId of this.laneBOrder) {
+        if (!orderBSet.has(prevId)) {
+          this.effectChainB.unregisterEffect(prevId);
+        }
+      }
+    }
+
+    // Dispose dynamic cloned instances no longer present in either lane
+    for (const prevId of previousAll) {
+      if (!keptSet.has(prevId) && prevId.includes('_')) {
+        const mod = this.effectModules.get(prevId);
+        if (mod) {
+          mod.dispose();
+          this.effectModules.delete(prevId);
+          this.filterModuleCacheDirty = true;
+        }
+        this.effectModuleParams.delete(prevId);
+      }
+    }
+
+    this.laneAOrder = orderA;
+    this.laneBOrder = orderB;
+
+    if (this.effectChainA && !sameA) {
+      for (const effId of orderA) {
+        const mod = this.getOrCreateEffectModule(effId);
+        if (mod) this.effectChainA.registerEffect(mod, false);
+      }
+      this.effectChainA.reorderEffects(orderA);
+    }
+
+    if (this.effectChainB && !sameB) {
+      for (const effId of orderB) {
+        const mod = this.getOrCreateEffectModule(effId);
+        if (mod) this.effectChainB.registerEffect(mod, false);
+      }
+      this.effectChainB.reorderEffects(orderB);
+    }
+  }
+
+  /**
    * Reorders effects in a specific lane with 3ms micro-ducking
    */
   reorderLaneEffects(lane: 'laneA' | 'laneB', order: string[]): void {
-    order = [...new Set(order)];
-    const currentOrder = lane === 'laneA' ? this.laneAOrder : this.laneBOrder;
-    if (
-      Array.isArray(order) &&
-      order.length === currentOrder.length &&
-      order.every((id, idx) => id === currentOrder[idx])
-    ) {
-      return;
-    }
-
+    const deduped = [...new Set(order)];
+    const dedupedSet = new Set(deduped);
     if (lane === 'laneA') {
-      this.laneAOrder = [...order];
-      if (this.effectChainA) {
-        // Ensure all modules are registered in effectChainA and unregistered from effectChainB
-        for (const effId of order) {
-          if (this.effectChainB) {
-            this.effectChainB.unregisterEffect(effId);
-            this.laneBOrder = this.laneBOrder.filter(id => id !== effId);
-          }
-          const mod = this.getOrCreateEffectModule(effId);
-          if (mod) {
-            this.effectChainA.registerEffect(mod, false);
-          }
-        }
-        this.effectChainA.reorderEffects(order);
-      }
+      const nextB = this.laneBOrder.filter(id => !dedupedSet.has(id));
+      this.syncLaneOrders(deduped, nextB);
     } else {
-      this.laneBOrder = [...order];
-      if (this.effectChainB) {
-        // Ensure all modules are registered in effectChainB and unregistered from effectChainA
-        for (const effId of order) {
-          if (this.effectChainA) {
-            this.effectChainA.unregisterEffect(effId);
-            this.laneAOrder = this.laneAOrder.filter(id => id !== effId);
-          }
-          const mod = this.getOrCreateEffectModule(effId);
-          if (mod) {
-            this.effectChainB.registerEffect(mod, false);
-          }
-        }
-        this.effectChainB.reorderEffects(order);
-      }
+      const nextA = this.laneAOrder.filter(id => !dedupedSet.has(id));
+      this.syncLaneOrders(nextA, deduped);
     }
   }
 
@@ -2006,10 +2123,11 @@ export class AudioEngine implements AudioEngineApi {
 
   /**
    * Removes an effect module from a specific lane and unregisters it to prevent phantom signal routing.
-   * A dynamically-created instance (e.g. `filter_2`) that is no longer in any lane is disposed
-   * and deleted from the module maps so its Web Audio subgraph is not retained forever.
+   * Built-in singleton modules (without `_` suffix) are retained alive because core engine fields and
+   * parameter setters hold direct references to them; only dynamic cloned instances (e.g. `filter_2`)
+   * are disposed once detached from both lanes.
    */
-  removeEffectFromLane(lane: 'laneA' | 'laneB', effectId: string): void {
+  removeEffectFromLane(lane: 'laneA' | 'laneB', effectId: string, options?: { preserveState?: boolean }): void {
     if (lane === 'laneA') {
       this.laneAOrder = this.laneAOrder.filter(id => id !== effectId);
       this.effectChainA?.unregisterEffect(effectId);
@@ -2019,12 +2137,32 @@ export class AudioEngine implements AudioEngineApi {
     }
 
     if (this.laneAOrder.includes(effectId) || this.laneBOrder.includes(effectId)) return;
+    if (!effectId.includes('_')) return;
+
     const mod = this.effectModules.get(effectId);
-    if (!mod) return;
-    mod.dispose();
-    this.effectModules.delete(effectId);
+    if (mod) {
+      mod.dispose();
+      this.effectModules.delete(effectId);
+      this.filterModuleCacheDirty = true;
+    }
+    if (!options?.preserveState) {
+      this.effectModuleParams.delete(effectId);
+    }
+  }
+
+  /**
+   * Disposes a staged dynamic effect instance when permanently discarded from the Staging Bay.
+   */
+  disposeEffectInstance(effectId: string): void {
+    if (!effectId.includes('_')) return;
+    if (this.laneAOrder.includes(effectId) || this.laneBOrder.includes(effectId)) return;
+    const mod = this.effectModules.get(effectId);
+    if (mod) {
+      mod.dispose();
+      this.effectModules.delete(effectId);
+      this.filterModuleCacheDirty = true;
+    }
     this.effectModuleParams.delete(effectId);
-    this.filterModuleCacheDirty = true;
   }
 
   /**
@@ -2228,7 +2366,12 @@ export class AudioEngine implements AudioEngineApi {
     this.effectModules.clear();
     this.effectModuleParams.clear();
     this.filterModuleCache = [];
+    this.gainModuleCache = [];
+    this.driveModuleCache = [];
+    this.delayModuleCache = [];
+    this.reverbModuleCache = [];
     this.filterModuleCacheDirty = true;
+    this.activeModulatedOscAKeys.clear();
 
     const routingNodes = [...this.sourceRouteGains.values()].flatMap(gains => [
       gains.toA, gains.toB, gains.toThru

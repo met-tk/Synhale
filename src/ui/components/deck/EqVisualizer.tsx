@@ -151,6 +151,7 @@ export const EqVisualizer: React.FC<EqVisualizerProps> = ({
   className = '',
   sampleRate = 44100
 }) => {
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [activeDragBand, setActiveDragBand] = useState<BandKey | null>(null);
   const [hoveredBand, setHoveredBand] = useState<BandKey | null>(null);
@@ -317,7 +318,7 @@ export const EqVisualizer: React.FC<EqVisualizerProps> = ({
         onPointerCancel={handlePointerUp}
       >
         <defs>
-          <linearGradient id="eqFillGrad" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={`${uid}-eqFillGrad`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={accCurve} stopOpacity={isDark ? "0.22" : "0.18"} />
             <stop offset="50%" stopColor={isDark ? "#2dd4bf" : "#0d9488"} stopOpacity={isDark ? "0.10" : "0.08"} />
             <stop offset="100%" stopColor={isDark ? "#2dd4bf" : "#0d9488"} stopOpacity="0.0" />
@@ -386,7 +387,7 @@ export const EqVisualizer: React.FC<EqVisualizerProps> = ({
         })}
 
         {/* EQ Response Area Fill */}
-        <path d={fillPath} fill="url(#eqFillGrad)" />
+        <path d={fillPath} fill={`url(#${uid}-eqFillGrad)`} />
 
         {/* EQ Response Curve Stroke */}
         <path

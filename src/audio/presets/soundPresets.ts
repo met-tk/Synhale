@@ -41,11 +41,20 @@ import {
   DEFAULT_OSC_A_PARAMS,
   DEFAULT_AMBIENT_PARAMS,
   DEFAULT_EQ_PARAMS,
+  DEFAULT_GAIN_PARAMS,
+  DEFAULT_FILTER_PARAMS,
+  DEFAULT_DRIVE_PARAMS,
+  DEFAULT_DELAY_PARAMS,
+  DEFAULT_REVERB_PARAMS,
+  DEFAULT_LFO1_PARAMS,
+  DEFAULT_LFO2_PARAMS,
+  DEFAULT_ADSR_PARAMS,
   DEFAULT_SOURCE_ROUTES,
   DEFAULT_LANE_A_ORDER,
   DEFAULT_LANE_B_ORDER,
   type ChannelStripParams,
   type EffectsChainParams,
+  type LaneId,
   type ModulationRoute
 } from '../../types';
 import { LEGACY_AMBIENT_MAP } from '../nodes/AmbientSoundscapeLibrary';
@@ -3305,10 +3314,59 @@ export function migratePreset(preset: SoundPreset): SoundPreset {
       bypass: rawAmb.bypass ?? false
     };
   }
+  const isSafeKey = (k: string) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
+  if (channelStrip.instances && typeof channelStrip.instances === 'object') {
+    const clonedInstances: Record<string, any> = {};
+    for (const [instId, instVal] of Object.entries(channelStrip.instances)) {
+      if (isSafeKey(instId) && instVal && typeof instVal === 'object') {
+        clonedInstances[instId] = { ...instVal };
+      }
+    }
+    if (Object.keys(clonedInstances).length > 0) {
+      channelStrip.instances = clonedInstances;
+    } else {
+      delete channelStrip.instances;
+    }
+  }
+  const baseSourceIds = ['oscA', 'granular', 'oscB', 'drone', 'ambient'];
+  if (Array.isArray(channelStrip.sourceOrder)) {
+    const validSet = new Set([...baseSourceIds, ...Object.keys(channelStrip.instances || {})]);
+    const cleanedOrder = [...new Set(channelStrip.sourceOrder.filter((id): id is string => typeof id === 'string' && validSet.has(id)))];
+    for (const instId of Object.keys(channelStrip.instances || {})) {
+      if (!cleanedOrder.includes(instId)) cleanedOrder.push(instId);
+    }
+    if (cleanedOrder.length > 0) {
+      channelStrip.sourceOrder = cleanedOrder;
+    } else {
+      delete channelStrip.sourceOrder;
+    }
+  } else if (channelStrip.instances && Object.keys(channelStrip.instances).length > 0) {
+    channelStrip.sourceOrder = [...baseSourceIds, ...Object.keys(channelStrip.instances)];
+  }
   const rawEq = preset.effects?.eq;
+  const rawGain = preset.effects?.gain;
+  const rawFilter = preset.effects?.filter;
+  const rawDrive = preset.effects?.drive;
+  const rawDelay = preset.effects?.delay;
+  const rawReverb = preset.effects?.reverb;
+  const rawLfo1 = preset.effects?.lfo1;
+  const rawLfo2 = preset.effects?.lfo2;
+  const rawAdsr = preset.effects?.adsr;
   const effects: EffectsChainParams = {
     ...preset.effects,
-    gain: preset.effects?.gain ? { ...preset.effects.gain } : { value: 0.0, softClip: true, bypass: false },
+    gain: rawGain ? { ...DEFAULT_GAIN_PARAMS, ...rawGain } : { ...DEFAULT_GAIN_PARAMS },
+    filter: rawFilter ? { ...DEFAULT_FILTER_PARAMS, ...rawFilter } : { ...DEFAULT_FILTER_PARAMS },
+    drive: rawDrive ? { ...DEFAULT_DRIVE_PARAMS, ...rawDrive } : { ...DEFAULT_DRIVE_PARAMS },
+    delay: rawDelay ? { ...DEFAULT_DELAY_PARAMS, ...rawDelay } : { ...DEFAULT_DELAY_PARAMS },
+    reverb: rawReverb ? { ...DEFAULT_REVERB_PARAMS, ...rawReverb } : { ...DEFAULT_REVERB_PARAMS },
+    lfo1: rawLfo1 ? { ...DEFAULT_LFO1_PARAMS, ...rawLfo1 } : { ...DEFAULT_LFO1_PARAMS },
+    lfo2: rawLfo2 ? { ...DEFAULT_LFO2_PARAMS, ...rawLfo2 } : { ...DEFAULT_LFO2_PARAMS },
+    adsr: rawAdsr ? { ...DEFAULT_ADSR_PARAMS, ...rawAdsr } : { ...DEFAULT_ADSR_PARAMS },
+    masterGain: preset.effects?.masterGain ?? 0.85,
+    masterPan: preset.effects?.masterPan ?? 0.0,
+    busMix: preset.effects?.busMix ?? 0.5,
+    busLevelA: preset.effects?.busLevelA ?? 1.0,
+    busLevelB: preset.effects?.busLevelB ?? 1.0,
     eq: rawEq ? {
       ...DEFAULT_EQ_PARAMS,
       ...rawEq,
@@ -3319,14 +3377,28 @@ export function migratePreset(preset: SoundPreset): SoundPreset {
       bypass: rawEq.bypass ?? false
     } : { ...DEFAULT_EQ_PARAMS }
   };
+  const nextSourceRoutes: Record<string, LaneId> = { ...DEFAULT_SOURCE_ROUTES };
+  if (preset.effects?.sourceRoutes && typeof preset.effects.sourceRoutes === 'object') {
+    for (const [srcId, lane] of Object.entries(preset.effects.sourceRoutes)) {
+      if (isSafeKey(srcId) && (lane === 'laneA' || lane === 'laneB' || lane === 'thru')) {
+        nextSourceRoutes[srcId] = lane;
+      }
+    }
+  }
+  const safeEffectInstances: Record<string, any> = {};
+  if (preset.effects?.instances && typeof preset.effects.instances === 'object') {
+    for (const [effId, effVal] of Object.entries(preset.effects.instances)) {
+      if (isSafeKey(effId) && effVal && typeof effVal === 'object') {
+        safeEffectInstances[effId] = { ...effVal };
+      }
+    }
+  }
   const migratedEffects: EffectsChainParams = {
     ...effects,
-    sourceRoutes: {
-      ...DEFAULT_SOURCE_ROUTES,
-      ...(preset.effects?.sourceRoutes || {})
-    },
-    laneAOrder: preset.effects?.laneAOrder ? [...preset.effects.laneAOrder] : [...DEFAULT_LANE_A_ORDER],
-    laneBOrder: preset.effects?.laneBOrder ? [...preset.effects.laneBOrder] : [...DEFAULT_LANE_B_ORDER]
+    sourceRoutes: nextSourceRoutes,
+    laneAOrder: Array.isArray(preset.effects?.laneAOrder) ? [...preset.effects.laneAOrder] : [...DEFAULT_LANE_A_ORDER],
+    laneBOrder: Array.isArray(preset.effects?.laneBOrder) ? [...preset.effects.laneBOrder] : [...DEFAULT_LANE_B_ORDER],
+    ...(Object.keys(safeEffectInstances).length > 0 ? { instances: safeEffectInstances } : {})
   };
   return { ...preset, channelStrip, effects: migratedEffects };
 }

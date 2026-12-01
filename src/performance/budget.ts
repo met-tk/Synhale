@@ -57,31 +57,55 @@ function detectTouch(): boolean {
   );
 }
 
+/** 判断当前是否运行在移动设备或原生移动容器中（排除 Electron 桌面端与桌面触屏本） */
+export function isMobileRuntime(): boolean {
+  if (typeof window !== 'undefined' && Boolean((window as unknown as { electronAPI?: unknown }).electronAPI)) {
+    return false;
+  }
+  if (detectNative()) return true;
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
+    return true;
+  }
+  if (/Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1) {
+    return true;
+  }
+  return false;
+}
+
 /** 粗略估计设备档位 */
-function estimateTier(isNative: boolean, isTouch: boolean): PerformanceTier {
+function estimateTier(isNative: boolean, _isTouch: boolean): PerformanceTier {
   if (typeof navigator === 'undefined') return 'medium';
 
   const cores = navigator.hardwareConcurrency ?? 4;
+  // deviceMemory 仅 Chromium 提供；Firefox/Safari 上为 undefined，不可等同于低内存设备
   // @ts-expect-error deviceMemory 是非标准但广泛支持
-  const memoryGB = navigator.deviceMemory ?? 4;
+  const rawMemoryGB: number | undefined = navigator.deviceMemory;
+  const isMobile = isNative || isMobileRuntime();
 
-  const isAndroid = /Android/i.test(navigator.userAgent);
-  // Android 的八核不代表高单核性能，4GB 设备同样需要保守预算。
-  if ((isNative || isAndroid || isTouch) && (cores <= 4 || memoryGB <= 4)) {
-    return 'low';
-  }
-
-  // 触屏设备(手机/平板)且非旗舰 -> medium
-  if (isTouch && (cores <= 6 || memoryGB <= 6)) {
-    return 'medium';
-  }
-
-  // 桌面 / 旗舰 -> high
-  if (!isTouch && cores >= 8 && memoryGB >= 8) {
+  if (isMobile) {
+    // 移动端与 Android WebView 对内存和并发更为敏感，4GB 及以下或四核及以下维持保守低档
+    if (cores <= 4 || (rawMemoryGB !== undefined && rawMemoryGB <= 4)) {
+      return 'low';
+    }
+    if (cores <= 6 || (rawMemoryGB !== undefined && rawMemoryGB <= 6)) {
+      return 'medium';
+    }
     return 'high';
   }
 
-  // 默认中档,保守策略
+  // 桌面端（含触屏 Windows 笔记本、Electron 客户端、Firefox 与 macOS Safari）
+  if (cores <= 2 || (rawMemoryGB !== undefined && rawMemoryGB <= 2)) {
+    return 'low';
+  }
+  if (cores <= 4 || (rawMemoryGB !== undefined && rawMemoryGB <= 4)) {
+    return 'medium';
+  }
+  if (cores >= 8 && (rawMemoryGB === undefined || rawMemoryGB >= 8)) {
+    return 'high';
+  }
+
   return 'medium';
 }
 

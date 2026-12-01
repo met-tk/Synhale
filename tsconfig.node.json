@@ -1,7 +1,6 @@
 {
   "compilerOptions": {
     "composite": true,
-    "emitDeclarationOnly": false,
     "declaration": true,
     "outDir": "./node_modules/.tmp/tsconfig.node",
     "target": "ES2022",

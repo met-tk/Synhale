@@ -64,6 +64,7 @@ export const AdsrEnvelopeVisualizer: React.FC<AdsrEnvelopeVisualizerProps> = ({
   disabled = false
 }) => {
   const isPoly = voiceMode !== 'drone';
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   // Soft palette accent driving the envelope curve, nodes and stage labels
@@ -314,14 +315,14 @@ export const AdsrEnvelopeVisualizer: React.FC<AdsrEnvelopeVisualizerProps> = ({
         >
           <defs>
             {/* Luminous area gradient */}
-            <linearGradient id="adsr-fill-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <linearGradient id={`${uid}-adsr-fill-grad`} x1="0%" y1="0%" x2="0%" y2="100%">
               <stop offset="0%" stopColor={acc600} stopOpacity={isDark ? 0.32 : 0.22} />
               <stop offset="50%" stopColor={acc500} stopOpacity={isDark ? 0.12 : 0.08} />
               <stop offset="100%" stopColor={acc600} stopOpacity="0.01" />
             </linearGradient>
 
             {/* Subtle glow filter */}
-            <filter id="adsr-line-glow" x="-10%" y="-10%" width="120%" height="120%">
+            <filter id={`${uid}-adsr-line-glow`} x="-10%" y="-10%" width="120%" height="120%">
               <feDropShadow dx="0" dy="0" stdDeviation="1.5" floodColor={acc400} floodOpacity={isDark ? 0.45 : 0.3} />
             </filter>
           </defs>
@@ -364,10 +365,10 @@ export const AdsrEnvelopeVisualizer: React.FC<AdsrEnvelopeVisualizerProps> = ({
           )}
 
           {/* 3. Filled Envelope Area */}
-          <path d={areaD} fill="url(#adsr-fill-grad)" />
+          <path d={areaD} fill={`url(#${uid}-adsr-fill-grad)`} />
 
           {/* 4. Envelope Contour Curve with Glow Filter */}
-          <path d={pathD} fill="none" stroke={acc400} strokeWidth={1.5} filter="url(#adsr-line-glow)" />
+          <path d={pathD} fill="none" stroke={acc400} strokeWidth={1.5} filter={`url(#${uid}-adsr-line-glow)`} />
 
           {/* 5. Anchor Visual Node Circles (Preserving exact circle indices for test assertions) */}
           {/* Start Node: circles[0], circles[1] */}

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Check, Edit2, Trash2, Volume2 } from 'lucide-react';
 import { ThemeContext } from '../../theme/ThemeProvider';
 import { useModalDialog } from '../../hooks/useModalDialog';
@@ -107,7 +108,7 @@ export const BottomSheetDrawer: React.FC<BottomSheetDrawerProps> = ({
     onClose();
   };
 
-  return (
+  const drawerElement = (
     <div className="fixed inset-0 z-50 flex items-end justify-center select-none">
       {/* Backdrop */}
       <div
@@ -336,4 +337,8 @@ export const BottomSheetDrawer: React.FC<BottomSheetDrawerProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(drawerElement, document.body)
+    : drawerElement;
 };
