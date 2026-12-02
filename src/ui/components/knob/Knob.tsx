@@ -407,15 +407,14 @@ export const Knob: React.FC<KnobProps> = React.memo(function Knob({
             style={{ color: 'var(--knob-needle)' }}
           />
 
-          {/* 7. TOP LAYER: Serum Dynamic Live Sweep Arc (high-voltage neon cyan beam) */}
+          {/* 7. TOP LAYER: Serum Dynamic Live Sweep Arc (accent beam) */}
           {liveSweepArc && (
             <path
               d={liveSweepArc}
               fill="none"
-              stroke="#00f0ff"
               strokeWidth={4}
               strokeLinecap="round"
-              className="drop-shadow-[0_0_8px_rgba(0,240,255,0.95)]"
+              style={{ stroke: 'var(--acc-400, #38bdf8)', filter: 'drop-shadow(0 0 6px var(--acc-400, #38bdf8))' }}
             />
           )}
 
@@ -435,7 +434,8 @@ export const Knob: React.FC<KnobProps> = React.memo(function Knob({
               cx={liveIndicatorPos.x}
               cy={liveIndicatorPos.y}
               r={3.8}
-              className="fill-white stroke-[#00f0ff] drop-shadow-[0_0_10px_#00f0ff]"
+              className="fill-white"
+              style={{ stroke: 'var(--acc-400, #38bdf8)', filter: 'drop-shadow(0 0 8px var(--acc-400, #38bdf8))' }}
               strokeWidth={2}
             />
           )}

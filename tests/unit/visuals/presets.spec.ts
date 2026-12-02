@@ -253,4 +253,141 @@ describe('Sacred Geometry Presets Unit Tests', () => {
       }
     });
   });
+
+  describe('Seamless Stage & Start Transition Continuity', () => {
+    const captureVertices = (
+      fn: (ctx: CanvasRenderingContext2D, params: VisualRenderParams, time: number) => void,
+      params: VisualRenderParams,
+      time: number
+    ): Array<{ x: number; y: number }> => {
+      const vertices: Array<{ x: number; y: number }> = [];
+      const ctx = {
+        beginPath: vi.fn(),
+        moveTo: vi.fn((x: number, y: number) => {
+          vertices.push({ x, y });
+        }),
+        lineTo: vi.fn((x: number, y: number) => {
+          vertices.push({ x, y });
+        }),
+        stroke: vi.fn(),
+        arc: vi.fn(),
+        fill: vi.fn(),
+        closePath: vi.fn(),
+        lineWidth: 1,
+        strokeStyle: '',
+        fillStyle: ''
+      } as unknown as CanvasRenderingContext2D;
+      fn(ctx, params, time);
+      return vertices;
+    };
+
+    const maxVertexDelta = (
+      a: Array<{ x: number; y: number }>,
+      b: Array<{ x: number; y: number }>
+    ): number => {
+      expect(a.length).toBeGreaterThan(0);
+      expect(a.length).toBe(b.length);
+      let maxDiff = 0;
+      for (let i = 0; i < a.length; i++) {
+        const diff = Math.hypot(b[i].x - a[i].x, b[i].y - a[i].y);
+        if (diff > maxDiff) maxDiff = diff;
+      }
+      return maxDiff;
+    };
+
+    it('keeps zero-holdOut (exhale 1.0 -> inhale 0.0), zero-holdIn (inhale 1.0 -> exhale 0.0), and holdOut -> inhale transitions free of orientation snaps', () => {
+      const targetRenderers = [
+        renderLissajousKnot,
+        renderHopfFibration,
+        renderKeplerRosette,
+        renderMagneticFlux,
+        renderSpacetimeWarp
+      ];
+
+      for (const renderFn of targetRenderers) {
+        // 1. Relax 4-7-8 / Prana style zero-holdOut skip: exhale(1.0) -> inhale(0.0)
+        // Exact boundary continuity at t = 5.0 (zero jump across stage switch)
+        const vExhaleEnd = captureVertices(
+          renderFn,
+          { ...baseParams, stage: 'exhale', stageProgress: 1.0, breathMacro: 0.0 },
+          5.0
+        );
+        const vInhaleSameTime = captureVertices(
+          renderFn,
+          { ...baseParams, stage: 'inhale', stageProgress: 0.0, breathMacro: 0.0 },
+          5.0
+        );
+        expect(maxVertexDelta(vExhaleEnd, vInhaleSameTime)).toBeLessThan(1e-6);
+
+        // Over dt = 0.016s, cross-boundary step matches continuous in-stage dt = 0.016s motion
+        const vInhaleNextFrame = captureVertices(
+          renderFn,
+          { ...baseParams, stage: 'inhale', stageProgress: 0.0, breathMacro: 0.0 },
+          5.016
+        );
+        const crossBoundaryStep = maxVertexDelta(vExhaleEnd, vInhaleNextFrame);
+        const inStageStep = maxVertexDelta(vInhaleSameTime, vInhaleNextFrame);
+        expect(Math.abs(crossBoundaryStep - inStageStep)).toBeLessThan(1e-6);
+        expect(crossBoundaryStep).toBeLessThan(10.0);
+
+        // 2. Coherent 5.5s style zero-holdIn skip: inhale(1.0) -> exhale(0.0)
+        const vInhaleEnd = captureVertices(
+          renderFn,
+          { ...baseParams, stage: 'inhale', stageProgress: 1.0, breathMacro: 1.0 },
+          5.0
+        );
+        const vExhaleSameTime = captureVertices(
+          renderFn,
+          { ...baseParams, stage: 'exhale', stageProgress: 0.0, breathMacro: 1.0 },
+          5.0
+        );
+        const vExhaleNextFrame = captureVertices(
+          renderFn,
+          { ...baseParams, stage: 'exhale', stageProgress: 0.0, breathMacro: 1.0 },
+          5.016
+        );
+        expect(maxVertexDelta(vInhaleEnd, vExhaleSameTime)).toBeLessThan(1e-6);
+        expect(Math.abs(maxVertexDelta(vInhaleEnd, vExhaleNextFrame) - maxVertexDelta(vExhaleSameTime, vExhaleNextFrame))).toBeLessThan(1e-6);
+
+        // 3. Standard 4-stage transition: holdOut(1.0) -> inhale(0.0)
+        const vHoldOutEnd = captureVertices(
+          renderFn,
+          { ...baseParams, stage: 'holdOut', stageProgress: 1.0, breathMacro: 0.0 },
+          5.0
+        );
+        expect(maxVertexDelta(vHoldOutEnd, vInhaleSameTime)).toBeLessThan(1e-6);
+        expect(Math.abs(maxVertexDelta(vHoldOutEnd, vInhaleNextFrame) - inStageStep)).toBeLessThan(1e-6);
+      }
+    });
+
+    it('produces zero vertex size pop when oscAActivity toggles at inhale start (macro = 0)', () => {
+      for (const renderFn of [renderLissajousKnot, renderMagneticFlux]) {
+        const vPaused = captureVertices(
+          renderFn,
+          {
+            ...baseParams,
+            stage: 'inhale',
+            stageProgress: 0.0,
+            breathMacro: 0.0,
+            oscAActivity: 0.0,
+            oscBActivity: 0.0
+          },
+          5.0
+        );
+        const vStarted = captureVertices(
+          renderFn,
+          {
+            ...baseParams,
+            stage: 'inhale',
+            stageProgress: 0.0,
+            breathMacro: 0.0,
+            oscAActivity: 0.8,
+            oscBActivity: 0.6
+          },
+          5.0
+        );
+        expect(maxVertexDelta(vPaused, vStarted)).toBe(0);
+      }
+    });
+  });
 });

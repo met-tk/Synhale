@@ -590,7 +590,11 @@ export const GrainEnvelopeScope: React.FC<GrainEnvelopeScopeProps> = ({
                   : 'border-neutral-200 bg-slate-100 text-slate-500 hover:text-slate-700 hover:border-neutral-300'
             }`}
           >
-            <span>♩</span>
+            <span className="inline-flex items-end gap-[1.5px] h-2.5" aria-hidden="true">
+              <span className="w-[1.5px] h-1 bg-current rounded-full" />
+              <span className="w-[1.5px] h-2.5 bg-current rounded-full" />
+              <span className="w-[1.5px] h-1.5 bg-current rounded-full" />
+            </span>
           </button>
         </div>
       </div>
@@ -930,8 +934,8 @@ export const GrainEnvelopeScope: React.FC<GrainEnvelopeScopeProps> = ({
             className={`px-1.5 py-0.5 rounded text-[8px] font-mono transition-colors ${
               direction === 'reverse'
                 ? isDark
-                  ? 'bg-purple-500/25 text-purple-300 font-bold border border-purple-500/50'
-                  : 'bg-purple-100 text-purple-700 font-bold border border-purple-300'
+                  ? 'bg-indigo-500/25 text-indigo-300 font-bold border border-indigo-500/50'
+                  : 'bg-indigo-100 text-indigo-700 font-bold border border-indigo-300'
                 : isDark
                   ? 'text-slate-500 hover:text-slate-300'
                   : 'text-slate-400 hover:text-slate-700'

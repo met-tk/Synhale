@@ -71,10 +71,10 @@ describe('Serum-Style Knob Modulation Ring & 4-Stage Automation', () => {
 
     // Check medium interactive stage envelope viewport is displayed
     expect(screen.getByText(/阶段包络全景/)).toBeDefined();
-    expect(screen.getByText('吸气 Inhale')).toBeDefined();
-    expect(screen.getByText('屏息 Hold In')).toBeDefined();
-    expect(screen.getByText('呼气 Exhale')).toBeDefined();
-    expect(screen.getByText('静息 Hold Out')).toBeDefined();
+    expect(screen.getByText('吸气')).toBeDefined();
+    expect(screen.getByText('屏息')).toBeDefined();
+    expect(screen.getByText('呼气')).toBeDefined();
+    expect(screen.getByText('静息')).toBeDefined();
 
     // Check entry button to open studio MSEG
     const openStudioBtn = screen.getByRole('button', { name: /打开工作台/i });

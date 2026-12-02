@@ -25,7 +25,10 @@ import {
   Plus,
   ChevronRight,
   ArrowLeftRight,
-  RotateCcw
+  RotateCcw,
+  Play,
+  Pause,
+  Check
 } from 'lucide-react';
 import { ThemeProvider, useTheme } from './ui/theme';
 import { CenterBreathIndicator } from './ui/components/indicator';
@@ -616,6 +619,7 @@ function SynhaleApp(): React.JSX.Element {
         preset: visualPresetRef.current,
         oscAActivity: isPlayingRef.current ? 0.8 : 0.0,
         oscBActivity: isPlayingRef.current ? 0.6 : 0.0,
+        isPlaying: isPlayingRef.current,
         showMaxBoundary: true,
         hideBoundaryGuide: true
       };
@@ -1809,7 +1813,7 @@ function SynhaleApp(): React.JSX.Element {
       {/* 1. Header Navigation Bar (Finalized Three-Anchor Header with Layout 1 Independent Modules) */}
       <header
         style={{ backgroundColor: 'var(--synhale-header-bg)' }}
-        className={`shrink-0 border-b px-3 sm:px-5 py-2 flex items-center justify-between z-10 backdrop-blur-xl transition-colors titlebar-drag relative ${
+        className={`synhale-deck-scope shrink-0 border-b px-3 sm:px-5 py-2 flex items-center justify-between z-10 backdrop-blur-xl transition-colors titlebar-drag relative ${
           isDark
             ? 'border-neutral-800/80 text-slate-200'
             : 'border-neutral-200/80 text-neutral-800 shadow-sm'
@@ -1869,7 +1873,7 @@ function SynhaleApp(): React.JSX.Element {
           <button
             type="button"
             onClick={() => setIsDeckOpen(prev => !prev)}
-            className={`h-7 px-2.5 rounded-md border font-sans text-[11px] font-medium flex items-center gap-1.5 transition-all shadow-2xs ${
+            className={`h-7 px-2 rounded-md border flex items-center gap-1.5 transition-all shadow-2xs ${
               isDeckOpen
                 ? isDark
                   ? 'border-sky-500 bg-neutral-900 text-sky-300'
@@ -1880,13 +1884,14 @@ function SynhaleApp(): React.JSX.Element {
             }`}
             title="开关调制台"
             aria-label="开关调制台"
+            aria-expanded={isDeckOpen}
           >
             <span className={`w-1.5 h-1.5 rounded-full transition-all ${
               isDeckOpen
                 ? 'bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.9)]'
                 : 'bg-neutral-400 dark:bg-neutral-600'
             }`} />
-            <span className="tracking-wider">DECK</span>
+            <Sliders size={13} strokeWidth={1.8} />
           </button>
 
           <button
@@ -2519,9 +2524,9 @@ function SynhaleApp(): React.JSX.Element {
                   <div className="flex items-center gap-1.5 shrink-0 pr-2 border-r border-teal-500/30">
                     <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse shadow-[0_0_6px_#2dd4bf]" />
                     <span className="text-[10px] font-mono font-bold tracking-wider uppercase text-teal-400">
-                      STAGING BAY
+                      寄存区 · STAGING
                     </span>
-                    <span className="text-[9px] font-mono text-teal-400/70">
+                    <span className="text-[9px] font-mono tabular-nums text-teal-400/70">
                       ({stagedEffectIds.length})
                     </span>
                   </div>
@@ -2604,16 +2609,6 @@ function SynhaleApp(): React.JSX.Element {
                       );
                     })}
                   </div>
-
-                  {draggingModule?.kind === 'effect' && draggingModule.lane === 'staged' ? (
-                    <span className="text-[9px] font-mono text-teal-300 animate-pulse font-medium shrink-0 hidden sm:inline">
-                      释放到下方 BUS A / BUS B 或右侧垃圾箱
-                    </span>
-                  ) : (
-                    <span className="text-[9px] font-mono text-teal-400/60 shrink-0 hidden sm:inline">
-                      按住拖放或点击 +A/+B 装载
-                    </span>
-                  )}
                 </div>
 
                 {/* Staged Drag Trash Target Bay (Appears when dragging a staged module) */}
@@ -2653,9 +2648,9 @@ function SynhaleApp(): React.JSX.Element {
                   <button
                     type="button"
                     onClick={togglePlayPause}
-                    title="点击空白暂停或继续"
+                    title={isPlaying ? '暂停' : '继续'}
                     aria-label={isPlaying ? 'Pause' : 'Resume'}
-                    className={`shrink-0 px-3 py-1.5 rounded-lg border text-[11px] font-sans font-semibold tracking-wide transition-all backdrop-blur-md flex items-center gap-2 shadow-sm ${
+                    className={`shrink-0 h-8 px-2.5 rounded-md border transition-all backdrop-blur-md flex items-center gap-1.5 shadow-sm ${
                       isDark
                         ? 'border-neutral-800 bg-black/60 text-slate-200 hover:bg-neutral-900'
                         : 'border-neutral-200 bg-white/80 text-neutral-800 hover:bg-white'
@@ -2668,7 +2663,7 @@ function SynhaleApp(): React.JSX.Element {
                           : 'bg-slate-400 shadow-[0_0_8px_rgba(148,163,184,0.6)]'
                       }`}
                     />
-                    <span className="font-mono text-[10px]">{isPlaying ? 'PAUSE' : 'RESUME'}</span>
+                    {isPlaying ? <Pause size={12} strokeWidth={2} /> : <Play size={12} strokeWidth={2} />}
                   </button>
                 )}
               </div>
@@ -2712,34 +2707,34 @@ function SynhaleApp(): React.JSX.Element {
                     声学调制台 · Console
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   {/* Save Custom Preset Button (Integrated into Deck Console Header) */}
                   <button
                     type="button"
                     onClick={() => setIsSavePresetModalOpen(true)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-sans border transition-all ${
+                    className={`w-7 h-7 rounded-md border flex items-center justify-center transition-all ${
                       isDark
-                        ? 'border-neutral-700/80 bg-neutral-900/90 text-slate-200 hover:border-sky-500/80 hover:text-sky-300 hover:bg-neutral-800/80 shadow-xs'
-                        : 'border-neutral-300 bg-white text-neutral-700 hover:border-sky-500/80 hover:text-sky-600 hover:bg-neutral-50 shadow-sm'
+                        ? 'border-neutral-700/80 bg-neutral-900/90 text-sky-400 hover:border-sky-500/80 hover:text-sky-300 hover:bg-neutral-800/80 shadow-xs'
+                        : 'border-neutral-300 bg-white text-sky-600 hover:border-sky-500/80 hover:text-sky-700 hover:bg-neutral-50 shadow-sm'
                     }`}
-                    title="保存当前声音为新预设"
+                    title="保存预设"
                     aria-label="Save Custom Preset"
                   >
-                    <BookmarkPlus size={13} className="text-sky-400" />
-                    <span className="font-medium text-[11px]">保存预设</span>
+                    <BookmarkPlus size={14} strokeWidth={1.8} />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setIsDeckOpen(false)}
-                    className={`p-1 rounded transition-colors ${
+                    className={`w-7 h-7 rounded-md border border-transparent flex items-center justify-center transition-colors ${
                       isDark
-                        ? 'hover:bg-neutral-800 text-neutral-400 hover:text-neutral-200'
-                        : 'hover:bg-neutral-200 text-neutral-500 hover:text-neutral-800'
+                        ? 'text-neutral-400 hover:text-neutral-200 hover:border-neutral-800 hover:bg-neutral-900'
+                        : 'text-neutral-500 hover:text-neutral-800 hover:border-neutral-200 hover:bg-neutral-100'
                     }`}
+                    title="关闭"
                     aria-label="Close Console"
                   >
-                    <X size={16} />
+                    <X size={15} strokeWidth={1.8} />
                   </button>
                 </div>
               </div>
@@ -2798,6 +2793,7 @@ function SynhaleApp(): React.JSX.Element {
         isDark={isDark}
         onClose={() => setIsRhythmDrawerOpen(false)}
         title="选择呼吸节律"
+        subTitle="RHYTHM"
         items={rhythmDrawerItems}
         selectedId={activeRhythmKey}
         onSelect={handleRhythmSelect}
@@ -2808,11 +2804,11 @@ function SynhaleApp(): React.JSX.Element {
               setEditingRhythm(null);
               setIsCustomRhythmModalOpen(true);
             }}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-mono font-medium rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-400 hover:bg-sky-500/20 hover:border-sky-500/50 transition-colors"
+            className="w-7 h-7 flex items-center justify-center rounded-md border border-sky-500/30 bg-sky-500/10 text-sky-400 hover:bg-sky-500/20 hover:border-sky-500/50 transition-colors"
             title="新增节律"
+            aria-label="自定义节律"
           >
-            <Plus size={12} strokeWidth={2.2} />
-            <span>自定义节律</span>
+            <Plus size={14} strokeWidth={2} />
           </button>
         }
       />
@@ -2823,6 +2819,7 @@ function SynhaleApp(): React.JSX.Element {
         isDark={isDark}
         onClose={() => setIsSoundDrawerOpen(false)}
         title="选择音色预设"
+        subTitle="TIMBRE"
         items={soundDrawerItems}
         selectedId={activeSoundPresetKey}
         onSelect={handleSoundPresetSelect}
@@ -2833,7 +2830,7 @@ function SynhaleApp(): React.JSX.Element {
       {/* 7. Save Custom Sound Preset Modal Dialog */}
       {isSavePresetModalOpen && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+          className="synhale-deck-scope fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
           onClick={() => setIsSavePresetModalOpen(false)}
         >
           <div
@@ -2842,94 +2839,105 @@ function SynhaleApp(): React.JSX.Element {
             ref={saveDialogRef}
             tabIndex={-1}
             aria-modal="true"
-            className={`relative w-full max-w-sm rounded-xl border p-5 shadow-2xl transition-colors ${
+            className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl transition-colors ${
               isDark
                 ? 'border-neutral-800 bg-neutral-950 text-slate-100'
-                : 'border-neutral-200 bg-white text-neutral-900 shadow-xl'
+                : 'border-neutral-200 bg-white text-neutral-900 shadow-2xl'
             }`}
             onClick={e => e.stopPropagation()}
           >
             <div className={`flex items-center justify-between border-b pb-3 mb-4 ${
               isDark ? 'border-neutral-800' : 'border-neutral-200'
             }`}>
-              <div className="flex items-center gap-2">
-                <BookmarkPlus size={16} className="text-sky-400" />
-                <h2 className={`text-xs font-semibold tracking-wider uppercase ${
+              <div className="flex items-center gap-2.5">
+                <div className={`p-1.5 rounded-lg border ${
+                  isDark
+                    ? 'bg-sky-500/10 border-sky-500/20 text-sky-400'
+                    : 'bg-sky-50 border-sky-200 text-sky-600'
+                }`}>
+                  <BookmarkPlus size={15} strokeWidth={1.8} />
+                </div>
+                <h2 className={`text-xs font-semibold tracking-wider uppercase flex items-baseline gap-1.5 ${
                   isDark ? 'text-slate-100' : 'text-neutral-900'
                 }`}>
-                  保存预设
+                  <span>保存预设</span>
+                  <span className={`text-[10px] font-mono ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>SAVE</span>
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setIsSavePresetModalOpen(false)}
-                className={`p-1 rounded transition-colors ${
-                  isDark ? 'text-slate-400 hover:text-slate-100' : 'text-neutral-400 hover:text-neutral-700'
+                aria-label="关闭"
+                title="关闭"
+                className={`w-7 h-7 flex items-center justify-center rounded-md border border-transparent transition-colors ${
+                  isDark
+                    ? 'text-slate-400 hover:text-slate-100 hover:border-neutral-800 hover:bg-neutral-900'
+                    : 'text-neutral-500 hover:text-neutral-900 hover:border-neutral-200 hover:bg-neutral-100'
                 }`}
               >
-                <X size={14} />
+                <X size={15} strokeWidth={1.8} />
               </button>
             </div>
 
             {/* Mode Selector for Current User Preset */}
             {isCurrentUserPreset && (
-              <div className={`flex items-center gap-1.5 p-1 rounded-lg border mb-4 ${
+              <div className={`flex items-center gap-1 p-1 rounded-lg border mb-4 ${
                 isDark ? 'bg-neutral-900 border-neutral-800' : 'bg-neutral-100 border-neutral-200'
               }`}>
                 <button
                   type="button"
                   onClick={() => setSaveMode('overwrite')}
-                  className={`flex-1 py-1 text-xs font-mono rounded transition-colors ${
+                  className={`flex-1 py-1 text-xs font-sans rounded-md transition-colors ${
                     saveMode === 'overwrite'
                       ? isDark
                         ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/40'
-                        : 'bg-white text-sky-600 font-semibold border border-sky-300 shadow-xs'
+                        : 'bg-white text-sky-700 font-semibold border border-sky-300 shadow-xs'
                       : isDark
                         ? 'text-slate-400 hover:text-slate-200'
                         : 'text-neutral-600 hover:text-neutral-900'
                   }`}
                 >
-                  覆盖当前预设
+                  覆盖当前
                 </button>
                 <button
                   type="button"
                   onClick={() => setSaveMode('new')}
-                  className={`flex-1 py-1 text-xs font-mono rounded transition-colors ${
+                  className={`flex-1 py-1 text-xs font-sans rounded-md transition-colors ${
                     saveMode === 'new'
                       ? isDark
                         ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/40'
-                        : 'bg-white text-sky-600 font-semibold border border-sky-300 shadow-xs'
+                        : 'bg-white text-sky-700 font-semibold border border-sky-300 shadow-xs'
                       : isDark
                         ? 'text-slate-400 hover:text-slate-200'
                         : 'text-neutral-600 hover:text-neutral-900'
                   }`}
                 >
-                  存为新预设
+                  存为新项
                 </button>
               </div>
             )}
 
             <form onSubmit={handleSavePreset} className="space-y-4">
               {saveMode === 'overwrite' && isCurrentUserPreset ? (
-                <div className={`p-3 rounded-lg border text-xs leading-relaxed font-mono ${
+                <div className={`p-3 rounded-lg border text-xs leading-relaxed font-sans ${
                   isDark
                     ? 'border-sky-500/30 bg-sky-500/10 text-sky-200'
                     : 'border-sky-200 bg-sky-50 text-sky-800'
                 }`}>
-                  将覆盖预设「{activeSoundPresetLabel}」。
+                  「{activeSoundPresetLabel}」
                 </div>
               ) : (
                 <div>
-                  <label className={`text-[10px] uppercase font-medium block mb-1.5 ${
+                  <label className={`text-[10px] font-mono uppercase tracking-wider block mb-1.5 ${
                     isDark ? 'text-slate-400' : 'text-neutral-600'
                   }`}>
-                    预设名称
+                    预设名称 · NAME
                   </label>
                   <input
                     type="text"
                     autoFocus
                     required
-                    placeholder="例如：深海脑波微风、夏夜颂钵"
+                    placeholder="深海脑波微风"
                     value={newPresetName}
                     onChange={e => setNewPresetName(e.target.value)}
                     className={`w-full px-3 py-2 rounded-lg border text-xs max-md:text-base focus:outline-none focus:border-sky-500 font-sans transition-colors ${
@@ -2941,36 +2949,43 @@ function SynhaleApp(): React.JSX.Element {
                 </div>
               )}
 
-              <div className={`text-[10px] p-2.5 rounded-lg border leading-relaxed font-mono ${
-                isDark
-                  ? 'text-slate-400 bg-neutral-900/60 border-neutral-800/60'
-                  : 'text-neutral-600 bg-neutral-50 border-neutral-200'
-              }`}>
-                保存当前全部参数。
-                {channelStrip.granular?.sampleId?.startsWith('custom_') && (
-                  <p className="mt-1.5">导入的音频仅本次会话可用。</p>
-                )}
-              </div>
+              {channelStrip.granular?.sampleId?.startsWith('custom_') && (
+                <p className={`text-[10px] font-mono ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
+                  自定义采样仅当前会话有效
+                </p>
+              )}
 
-              <div className={`flex items-center justify-end gap-2 pt-2 border-t ${
+              <div className={`flex items-center justify-end gap-2 pt-3 border-t ${
                 isDark ? 'border-neutral-800' : 'border-neutral-200'
               }`}>
                 <button
                   type="button"
                   onClick={() => setIsSavePresetModalOpen(false)}
-                  className={`px-3 py-1.5 rounded-lg border text-xs transition-colors ${
+                  aria-label="取消"
+                  title="取消"
+                  className={`h-8 w-9 rounded-md border flex items-center justify-center transition-colors ${
                     isDark
-                      ? 'border-neutral-800 text-slate-400 hover:text-slate-200'
-                      : 'border-neutral-300 text-neutral-600 hover:text-neutral-900'
+                      ? 'border-neutral-800 text-slate-400 hover:text-slate-200 hover:bg-neutral-900'
+                      : 'border-neutral-300 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
                   }`}
                 >
-                  取消
+                  <X size={14} strokeWidth={1.8} />
+                  <span className="sr-only">取消</span>
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-neutral-950 shadow-sm transition-colors"
+                  aria-label={saveMode === 'overwrite' && isCurrentUserPreset ? '确认覆盖' : '确认保存'}
+                  title={saveMode === 'overwrite' && isCurrentUserPreset ? '确认覆盖' : '确认保存'}
+                  className={`h-8 w-10 rounded-md flex items-center justify-center shadow-sm transition-colors ${
+                    isDark
+                      ? 'bg-sky-500 hover:bg-sky-400 text-neutral-950'
+                      : 'bg-sky-600 hover:bg-sky-700 text-white'
+                  }`}
                 >
-                  {saveMode === 'overwrite' && isCurrentUserPreset ? '确认覆盖' : '确认保存'}
+                  <Check size={15} strokeWidth={2.2} />
+                  <span className="sr-only">
+                    {saveMode === 'overwrite' && isCurrentUserPreset ? '确认覆盖' : '确认保存'}
+                  </span>
                 </button>
               </div>
             </form>
@@ -2982,7 +2997,7 @@ function SynhaleApp(): React.JSX.Element {
       {/* 8. Rename Custom Preset Modal Dialog */}
       {editingPreset && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+          className="synhale-deck-scope fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
           onClick={() => setEditingPreset(null)}
         >
           <div
@@ -2991,49 +3006,60 @@ function SynhaleApp(): React.JSX.Element {
             ref={renameDialogRef}
             tabIndex={-1}
             aria-modal="true"
-            className={`relative w-full max-w-sm rounded-xl border p-5 shadow-2xl transition-colors ${
+            className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl transition-colors ${
               isDark
                 ? 'border-neutral-800 bg-neutral-950 text-slate-100'
-                : 'border-neutral-200 bg-white text-neutral-900 shadow-xl'
+                : 'border-neutral-200 bg-white text-neutral-900 shadow-2xl'
             }`}
             onClick={e => e.stopPropagation()}
           >
             <div className={`flex items-center justify-between border-b pb-3 mb-4 ${
               isDark ? 'border-neutral-800' : 'border-neutral-200'
             }`}>
-              <div className="flex items-center gap-2">
-                <Edit2 size={15} className="text-sky-400" />
-                <h2 className={`text-xs font-semibold tracking-wider uppercase ${
+              <div className="flex items-center gap-2.5">
+                <div className={`p-1.5 rounded-lg border ${
+                  isDark
+                    ? 'bg-sky-500/10 border-sky-500/20 text-sky-400'
+                    : 'bg-sky-50 border-sky-200 text-sky-600'
+                }`}>
+                  <Edit2 size={14} strokeWidth={1.8} />
+                </div>
+                <h2 className={`text-xs font-semibold tracking-wider uppercase flex items-baseline gap-1.5 ${
                   isDark ? 'text-slate-100' : 'text-neutral-900'
                 }`}>
-                  重命名预设
+                  <span>重命名预设</span>
+                  <span className={`text-[10px] font-mono ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>RENAME</span>
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingPreset(null)}
-                className={`p-1 rounded transition-colors ${
-                  isDark ? 'text-slate-400 hover:text-slate-100' : 'text-neutral-400 hover:text-neutral-700'
+                aria-label="关闭"
+                title="关闭"
+                className={`w-7 h-7 flex items-center justify-center rounded-md border border-transparent transition-colors ${
+                  isDark
+                    ? 'text-slate-400 hover:text-slate-100 hover:border-neutral-800 hover:bg-neutral-900'
+                    : 'text-neutral-500 hover:text-neutral-900 hover:border-neutral-200 hover:bg-neutral-100'
                 }`}
               >
-                <X size={14} />
+                <X size={15} strokeWidth={1.8} />
               </button>
             </div>
 
             <form onSubmit={handleConfirmRename} className="space-y-4">
               <div>
-                <label className={`text-[10px] uppercase font-medium block mb-1.5 ${
+                <label className={`text-[10px] font-mono uppercase tracking-wider block mb-1.5 ${
                   isDark ? 'text-slate-400' : 'text-neutral-600'
                 }`}>
-                  新名称
+                  新名称 · NAME
                 </label>
                 <input
                   type="text"
                   autoFocus
                   required
-                    value={editingPresetName}
-                    onChange={e => setEditingPresetName(e.target.value)}
-                    className={`w-full px-3 py-2 rounded-lg border text-xs max-md:text-base focus:outline-none focus:border-sky-500 font-sans transition-colors ${
+                  value={editingPresetName}
+                  onChange={e => setEditingPresetName(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-lg border text-xs max-md:text-base focus:outline-none focus:border-sky-500 font-sans transition-colors ${
                     isDark
                       ? 'border-neutral-800 bg-neutral-900 text-slate-100 placeholder:text-slate-500'
                       : 'border-neutral-300 bg-neutral-50 text-neutral-900 placeholder:text-neutral-400'
@@ -3041,25 +3067,35 @@ function SynhaleApp(): React.JSX.Element {
                 />
               </div>
 
-              <div className={`flex items-center justify-end gap-2 pt-2 border-t ${
+              <div className={`flex items-center justify-end gap-2 pt-3 border-t ${
                 isDark ? 'border-neutral-800' : 'border-neutral-200'
               }`}>
                 <button
                   type="button"
                   onClick={() => setEditingPreset(null)}
-                  className={`px-3 py-1.5 rounded-lg border text-xs transition-colors ${
+                  aria-label="取消"
+                  title="取消"
+                  className={`h-8 w-9 rounded-md border flex items-center justify-center transition-colors ${
                     isDark
-                      ? 'border-neutral-800 text-slate-400 hover:text-slate-200'
-                      : 'border-neutral-300 text-neutral-600 hover:text-neutral-900'
+                      ? 'border-neutral-800 text-slate-400 hover:text-slate-200 hover:bg-neutral-900'
+                      : 'border-neutral-300 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
                   }`}
                 >
-                  取消
+                  <X size={14} strokeWidth={1.8} />
+                  <span className="sr-only">取消</span>
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-neutral-950 shadow-sm transition-colors"
+                  aria-label="确认修改"
+                  title="确认修改"
+                  className={`h-8 w-10 rounded-md flex items-center justify-center shadow-sm transition-colors ${
+                    isDark
+                      ? 'bg-sky-500 hover:bg-sky-400 text-neutral-950'
+                      : 'bg-sky-600 hover:bg-sky-700 text-white'
+                  }`}
                 >
-                  确认修改
+                  <Check size={15} strokeWidth={2.2} />
+                  <span className="sr-only">确认修改</span>
                 </button>
               </div>
             </form>
@@ -3071,7 +3107,7 @@ function SynhaleApp(): React.JSX.Element {
       {/* 9. Delete Custom Preset Confirmation Dialog */}
       {deletingPreset && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+          className="synhale-deck-scope fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
           onClick={() => setDeletingPreset(null)}
         >
           <div
@@ -3080,68 +3116,78 @@ function SynhaleApp(): React.JSX.Element {
             ref={deletePresetDialogRef}
             tabIndex={-1}
             aria-modal="true"
-            className={`relative w-full max-w-sm rounded-xl border p-5 shadow-2xl transition-colors ${
+            className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl transition-colors ${
               isDark
                 ? 'border-rose-500/30 bg-neutral-950 text-slate-100'
-                : 'border-rose-300 bg-white text-neutral-900 shadow-xl'
+                : 'border-rose-300 bg-white text-neutral-900 shadow-2xl'
             }`}
             onClick={e => e.stopPropagation()}
           >
             <div className={`flex items-center justify-between border-b pb-3 mb-4 ${
               isDark ? 'border-neutral-800' : 'border-neutral-200'
             }`}>
-              <div className="flex items-center gap-2">
-                <Trash2 size={15} className="text-rose-400" />
-                <h2 className="text-xs font-semibold tracking-wider uppercase text-rose-400">
-                  删除预设
+              <div className="flex items-center gap-2.5">
+                <div className={`p-1.5 rounded-lg border ${
+                  isDark
+                    ? 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                    : 'bg-rose-50 border-rose-200 text-rose-600'
+                }`}>
+                  <Trash2 size={14} strokeWidth={1.8} />
+                </div>
+                <h2 className="text-xs font-semibold tracking-wider uppercase text-rose-400 flex items-baseline gap-1.5">
+                  <span>删除预设</span>
+                  <span className="text-[10px] font-mono opacity-80">DELETE</span>
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setDeletingPreset(null)}
-                className={`p-1 rounded transition-colors ${
-                  isDark ? 'text-slate-400 hover:text-slate-100' : 'text-neutral-400 hover:text-neutral-700'
+                aria-label="关闭"
+                title="关闭"
+                className={`w-7 h-7 flex items-center justify-center rounded-md border border-transparent transition-colors ${
+                  isDark
+                    ? 'text-slate-400 hover:text-slate-100 hover:border-neutral-800 hover:bg-neutral-900'
+                    : 'text-neutral-500 hover:text-neutral-900 hover:border-neutral-200 hover:bg-neutral-100'
                 }`}
               >
-                <X size={14} />
+                <X size={15} strokeWidth={1.8} />
               </button>
             </div>
 
-            <div className="space-y-3 mb-4">
+            <div className="mb-4">
               <p className={`text-xs leading-relaxed font-sans ${
                 isDark ? 'text-slate-300' : 'text-neutral-700'
               }`}>
-                确定要删除自定义预设「<span className="font-semibold text-rose-400">{deletingPreset.name}</span>」吗？
-              </p>
-              <p className={`text-[10px] font-mono p-2 rounded border ${
-                isDark
-                  ? 'text-slate-400 bg-rose-500/10 border-rose-500/20'
-                  : 'text-rose-800 bg-rose-50 border-rose-200'
-              }`}>
-                删除后无法恢复。
+                删除自定义预设「<span className="font-semibold text-rose-400">{deletingPreset.name}</span>」？
               </p>
             </div>
 
-            <div className={`flex items-center justify-end gap-2 pt-2 border-t ${
+            <div className={`flex items-center justify-end gap-2 pt-3 border-t ${
               isDark ? 'border-neutral-800' : 'border-neutral-200'
             }`}>
               <button
                 type="button"
                 onClick={() => setDeletingPreset(null)}
-                className={`px-3 py-1.5 rounded-lg border text-xs transition-colors ${
+                aria-label="取消"
+                title="取消"
+                className={`h-8 w-9 rounded-md border flex items-center justify-center transition-colors ${
                   isDark
-                    ? 'border-neutral-800 text-slate-400 hover:text-slate-200'
-                    : 'border-neutral-300 text-neutral-600 hover:text-neutral-900'
+                    ? 'border-neutral-800 text-slate-400 hover:text-slate-200 hover:bg-neutral-900'
+                    : 'border-neutral-300 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
                 }`}
               >
-                取消
+                <X size={14} strokeWidth={1.8} />
+                <span className="sr-only">取消</span>
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white shadow-sm transition-colors"
+                aria-label="确认删除"
+                title="确认删除"
+                className="h-8 w-10 rounded-md bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-sm transition-colors"
               >
-                确认删除
+                <Trash2 size={14} strokeWidth={1.8} />
+                <span className="sr-only">确认删除</span>
               </button>
             </div>
           </div>
@@ -3152,7 +3198,7 @@ function SynhaleApp(): React.JSX.Element {
       {/* 9b. Delete Custom Rhythm Confirmation Dialog */}
       {deletingRhythm && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+          className="synhale-deck-scope fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
           onClick={() => setDeletingRhythm(null)}
         >
           <div
@@ -3161,68 +3207,78 @@ function SynhaleApp(): React.JSX.Element {
             ref={deleteRhythmDialogRef}
             tabIndex={-1}
             aria-modal="true"
-            className={`relative w-full max-w-sm rounded-xl border p-5 shadow-2xl transition-colors ${
+            className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl transition-colors ${
               isDark
                 ? 'border-rose-500/30 bg-neutral-950 text-slate-100'
-                : 'border-rose-300 bg-white text-neutral-900 shadow-xl'
+                : 'border-rose-300 bg-white text-neutral-900 shadow-2xl'
             }`}
             onClick={e => e.stopPropagation()}
           >
             <div className={`flex items-center justify-between border-b pb-3 mb-4 ${
               isDark ? 'border-neutral-800' : 'border-neutral-200'
             }`}>
-              <div className="flex items-center gap-2">
-                <Trash2 size={15} className="text-rose-400" />
-                <h2 className="text-xs font-semibold tracking-wider uppercase text-rose-400">
-                  删除节律
+              <div className="flex items-center gap-2.5">
+                <div className={`p-1.5 rounded-lg border ${
+                  isDark
+                    ? 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                    : 'bg-rose-50 border-rose-200 text-rose-600'
+                }`}>
+                  <Trash2 size={14} strokeWidth={1.8} />
+                </div>
+                <h2 className="text-xs font-semibold tracking-wider uppercase text-rose-400 flex items-baseline gap-1.5">
+                  <span>删除节律</span>
+                  <span className="text-[10px] font-mono opacity-80">DELETE</span>
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setDeletingRhythm(null)}
-                className={`p-1 rounded transition-colors ${
-                  isDark ? 'text-slate-400 hover:text-slate-100' : 'text-neutral-400 hover:text-neutral-700'
+                aria-label="关闭"
+                title="关闭"
+                className={`w-7 h-7 flex items-center justify-center rounded-md border border-transparent transition-colors ${
+                  isDark
+                    ? 'text-slate-400 hover:text-slate-100 hover:border-neutral-800 hover:bg-neutral-900'
+                    : 'text-neutral-500 hover:text-neutral-900 hover:border-neutral-200 hover:bg-neutral-100'
                 }`}
               >
-                <X size={14} />
+                <X size={15} strokeWidth={1.8} />
               </button>
             </div>
 
-            <div className="space-y-3 mb-4">
+            <div className="mb-4">
               <p className={`text-xs leading-relaxed font-sans ${
                 isDark ? 'text-slate-300' : 'text-neutral-700'
               }`}>
-                确定要删除自定义呼吸节律「<span className="font-semibold text-rose-400">{deletingRhythm.name}</span>」吗？
-              </p>
-              <p className={`text-[10px] font-mono p-2 rounded border ${
-                isDark
-                  ? 'text-slate-400 bg-rose-500/10 border-rose-500/20'
-                  : 'text-rose-800 bg-rose-50 border-rose-200'
-              }`}>
-                删除后无法恢复。
+                删除自定义呼吸节律「<span className="font-semibold text-rose-400">{deletingRhythm.name}</span>」？
               </p>
             </div>
 
-            <div className={`flex items-center justify-end gap-2 pt-2 border-t ${
+            <div className={`flex items-center justify-end gap-2 pt-3 border-t ${
               isDark ? 'border-neutral-800' : 'border-neutral-200'
             }`}>
               <button
                 type="button"
                 onClick={() => setDeletingRhythm(null)}
-                className={`px-3 py-1.5 rounded-lg border text-xs transition-colors ${
+                aria-label="取消"
+                title="取消"
+                className={`h-8 w-9 rounded-md border flex items-center justify-center transition-colors ${
                   isDark
-                    ? 'border-neutral-800 text-slate-400 hover:text-slate-200'
-                    : 'border-neutral-300 text-neutral-600 hover:text-neutral-900'
+                    ? 'border-neutral-800 text-slate-400 hover:text-slate-200 hover:bg-neutral-900'
+                    : 'border-neutral-300 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
                 }`}
               >
-                取消
+                <X size={14} strokeWidth={1.8} />
+                <span className="sr-only">取消</span>
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDeleteRhythm}
-                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white shadow-sm transition-colors"
+                aria-label="确认删除"
+                title="确认删除"
+                className="h-8 w-10 rounded-md bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-sm transition-colors"
               >
-                确认删除
+                <Trash2 size={14} strokeWidth={1.8} />
+                <span className="sr-only">确认删除</span>
               </button>
             </div>
           </div>

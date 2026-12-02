@@ -74,7 +74,7 @@ describe('Synthesizer Hardware Deck (F22 & F19)', () => {
     // Left Area: Brand & STAGE ENVELOPE monitor
     expect(screen.getByText('Synhale Hardware Deck')).toBeDefined();
     expect(screen.getByRole('meter', { name: 'Breath Macro VU' })).toBeDefined();
-    expect(screen.getByText(/STAGE ENVELOPE/i)).toBeDefined();
+    expect(screen.getByText(/STAGE ENV/i)).toBeDefined();
 
     // Right Area: Master Output Bay
     expect(screen.getByRole('slider', { name: 'Master' })).toBeDefined();

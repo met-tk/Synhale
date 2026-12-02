@@ -33,9 +33,10 @@ describe('BreathMacroTimelineScope - Stage Envelope Dedicated Monitor & Interact
 
     // Displays Stage Envelope title, current stage, and percentage
     expect(screen.getByText(/STAGE ENVELOPE/i)).toBeDefined();
-    expect(screen.getByText(/呼气 Exhale/i)).toBeDefined();
+    expect(screen.getByText(/呼气 · EXHALE/i)).toBeDefined();
     expect(screen.getByText(/20\s*%/)).toBeDefined();
-    expect(screen.getByText('[点击调节]')).toBeDefined();
+    expect(screen.queryByText('[点击调节]')).toBeNull();
+    expect(document.querySelector('svg.lucide')).not.toBeNull();
   });
 
   it('triggers onClick when clicked to open Stage Envelope editor', () => {

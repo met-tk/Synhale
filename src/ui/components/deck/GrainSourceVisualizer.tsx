@@ -594,7 +594,7 @@ export const GrainSourceVisualizer: React.FC<GrainSourceVisualizerProps> = ({
           </span>
         )}
         {(rangeStart > 0 || rangeEnd < 1) && (
-          <span className={`font-semibold tabular-nums ${isDark ? 'text-cyan-300' : 'text-teal-700'}`}>
+          <span className={`font-semibold tabular-nums ${isDark ? 'text-sky-300' : 'text-teal-700'}`}>
             RNG: [{Math.round(rangeStart * 100)}%..{Math.round(rangeEnd * 100)}%]
           </span>
         )}
@@ -631,12 +631,6 @@ export const GrainSourceVisualizer: React.FC<GrainSourceVisualizerProps> = ({
         </div>
       )}
 
-      {/* Quick Drop Hint on Hover */}
-      <div className={`absolute bottom-1 right-2 pointer-events-none text-[7.5px] font-mono ${
-        isDark ? 'text-slate-500 opacity-70' : 'text-slate-500'
-      }`}>
-        Drag Handles to Crop Range · Click Playhead · Drop Audio
-      </div>
     </div>
   );
 };

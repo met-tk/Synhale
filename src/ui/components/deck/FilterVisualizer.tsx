@@ -173,12 +173,12 @@ export const FilterVisualizer: React.FC<FilterVisualizerProps> = ({
 
   return (
     <div
-      className={`relative rounded-md border overflow-hidden select-none transition-colors duration-200 ${
+      className={`relative w-full rounded-md border overflow-hidden select-none transition-colors duration-200 ${
         isDark
           ? 'bg-neutral-950/90 border-neutral-800/80 shadow-inner'
           : 'bg-slate-50/90 border-neutral-200/90 shadow-2xs'
       } ${className}`}
-      style={{ width: `${width}px`, height: `${height}px` }}
+      style={{ height: `${height}px` }}
       aria-label="Filter Frequency Response Scope"
     >
       <svg
@@ -277,11 +277,17 @@ export const FilterVisualizer: React.FC<FilterVisualizerProps> = ({
       </div>
 
       {/* Bottom Right HUD: Instant Modulated Frequency & Q */}
-      <div className="absolute bottom-1 right-1.5 flex items-center gap-1.5 pointer-events-none">
+      <div
+        className={`absolute bottom-1 right-1.5 flex items-center gap-1.5 px-1.5 py-0.5 rounded border backdrop-blur-xs pointer-events-none ${
+          isDark
+            ? 'bg-neutral-950/80 border-neutral-800/70'
+            : 'bg-white/85 border-neutral-200/80'
+        }`}
+      >
         <span
           className={`text-[9px] font-mono ${
             isModulated
-              ? 'text-cyan-400 font-semibold animate-pulse'
+              ? 'text-sky-400 font-semibold animate-pulse'
               : isDark
               ? 'text-neutral-400'
               : 'text-neutral-600'

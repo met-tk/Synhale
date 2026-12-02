@@ -13,6 +13,8 @@
  */
 
 import React from 'react';
+import { Maximize2 } from 'lucide-react';
+import { BREATH_STAGE_META } from '../../theme';
 import type { BreathStage, FullBreathCurveData } from '../../../types';
 import { evaluateFullBreathCurve } from '../../../audio/dsp/curveMath';
 
@@ -77,12 +79,12 @@ export const BreathMacroTimelineScope: React.FC<BreathMacroTimelineScopeProps> =
   const yEx = getY(mults.exhale);
   const yHoldOut = getY(mults.holdOut);
 
-  // Stage colors
+  // Stage colors aligned with canonical breath palette
   const stageColors: Record<BreathStage, { stroke: string; glow: string; name: string }> = {
-    inhale: { stroke: '#38bdf8', glow: '#38bdf8', name: '吸气 Inhale' },
-    holdIn: { stroke: '#818cf8', glow: '#818cf8', name: '屏息 Hold In' },
-    exhale: { stroke: '#c084fc', glow: '#c084fc', name: '呼气 Exhale' },
-    holdOut: { stroke: '#94a3b8', glow: '#94a3b8', name: '静息 Hold Out' }
+    inhale: { stroke: isDark ? BREATH_STAGE_META.inhale.strokeDark : BREATH_STAGE_META.inhale.strokeLight, glow: BREATH_STAGE_META.inhale.strokeDark, name: BREATH_STAGE_META.inhale.bilingual },
+    holdIn: { stroke: isDark ? BREATH_STAGE_META.holdIn.strokeDark : BREATH_STAGE_META.holdIn.strokeLight, glow: BREATH_STAGE_META.holdIn.strokeDark, name: BREATH_STAGE_META.holdIn.bilingual },
+    exhale: { stroke: isDark ? BREATH_STAGE_META.exhale.strokeDark : BREATH_STAGE_META.exhale.strokeLight, glow: BREATH_STAGE_META.exhale.strokeDark, name: BREATH_STAGE_META.exhale.bilingual },
+    holdOut: { stroke: isDark ? BREATH_STAGE_META.holdOut.strokeDark : BREATH_STAGE_META.holdOut.strokeLight, glow: BREATH_STAGE_META.holdOut.strokeDark, name: BREATH_STAGE_META.holdOut.bilingual },
   };
 
   const currentTheme = stageColors[breathStage] ?? stageColors.inhale;
@@ -192,11 +194,14 @@ export const BreathMacroTimelineScope: React.FC<BreathMacroTimelineScopeProps> =
           <span className="truncate">{label} · {currentTheme.name}</span>
         </span>
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className={`text-[8px] group-hover:text-sky-400 transition-colors whitespace-nowrap ${
-            isDark ? 'text-slate-500' : 'text-neutral-400'
-          }`}>
-            [点击调节]
-          </span>
+          <Maximize2
+            size={9}
+            strokeWidth={1.8}
+            aria-hidden="true"
+            className={`group-hover:text-sky-400 transition-colors shrink-0 ${
+              isDark ? 'text-slate-500' : 'text-neutral-400'
+            }`}
+          />
           <span className={`font-semibold tabular-nums ${
             isDark ? 'text-sky-300' : 'text-sky-600'
           }`}>

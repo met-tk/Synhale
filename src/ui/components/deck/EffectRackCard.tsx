@@ -238,10 +238,10 @@ const EffectCardShell: React.FC<EffectCardShellProps> = ({
 
   const titleMarkup = (
     <>
-      <span className={`text-xs font-medium tracking-wide uppercase ${cardTitleClass}`}>
+      <span className={`text-xs font-medium tracking-wide uppercase whitespace-nowrap ${cardTitleClass}`}>
         {title}{instanceSuffix}
       </span>
-      <span className={`text-[10px] font-normal ${cardSubTitleClass}`}>
+      <span className={`text-[10px] font-normal whitespace-nowrap ${cardSubTitleClass}`}>
         {cnName}
       </span>
     </>
@@ -268,10 +268,10 @@ const EffectCardShell: React.FC<EffectCardShellProps> = ({
         title="拖拽重排或跨总线"
         className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           {icon}
           {wrapTitleBaseline ? (
-            <div className="flex items-baseline gap-1.5">{titleMarkup}</div>
+            <div className="flex items-baseline gap-1.5 whitespace-nowrap">{titleMarkup}</div>
           ) : (
             titleMarkup
           )}
@@ -422,7 +422,7 @@ export const EffectRackCard: React.FC<EffectRackCardProps> = ({
           onClick={() => updateGain({ softClip: !(gainParams?.softClip ?? true) })}
           className={`text-[9px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
             gainParams?.softClip !== false
-              ? (isDark ? 'border-cyan-500/70 bg-cyan-950/60 text-cyan-300 font-semibold' : 'border-cyan-500 bg-cyan-50 text-cyan-700 font-semibold')
+              ? (isDark ? 'border-sky-500/70 bg-sky-950/60 text-sky-300 font-semibold' : 'border-sky-500 bg-sky-50 text-sky-700 font-semibold')
               : (isDark ? 'border-neutral-800 bg-neutral-900 text-slate-500' : 'border-neutral-300 bg-neutral-100 text-neutral-400')
           }`}
           title="防数字爆音"
@@ -439,7 +439,7 @@ export const EffectRackCard: React.FC<EffectRackCardProps> = ({
           dragName="Preamp Gain"
           title="Preamp Gain"
           cnName="前级增益与软削波"
-          icon={<Volume2 size={14} strokeWidth={1.5} className="text-cyan-400" />}
+          icon={<Volume2 size={14} strokeWidth={1.5} className="text-sky-400" />}
           isBypass={isBypass}
           bypassAriaLabel="Preamp Gain Bypass"
           headerExtra={softClipToggle}
@@ -467,7 +467,7 @@ export const EffectRackCard: React.FC<EffectRackCardProps> = ({
             <div className="flex flex-col items-center justify-center text-center">
               <span className={`text-[10px] font-mono font-semibold ${
                 (gainParams?.value ?? 0) > 6
-                  ? 'text-cyan-400'
+                  ? 'text-sky-400'
                   : (isDark ? 'text-slate-300' : 'text-neutral-700')
               }`}>
                 {(gainParams?.value ?? 0) >= 0 ? `+${(gainParams?.value ?? 0).toFixed(1)} dB` : `${(gainParams?.value ?? 0).toFixed(1)} dB`}
@@ -559,7 +559,7 @@ export const EffectRackCard: React.FC<EffectRackCardProps> = ({
             filterParams.type === m.type
               ? isDark
                 ? 'border-sky-400 bg-sky-500/20 text-sky-300 font-semibold shadow-[0_0_8px_rgba(56,189,248,0.25)]'
-                : 'border-sky-600 bg-sky-500 text-white font-bold shadow-xs'
+                : 'border-sky-600 bg-sky-600 text-white font-bold shadow-xs'
               : isDark
               ? 'border-neutral-800 bg-neutral-900 text-slate-500 hover:text-slate-300'
               : 'border-neutral-300 bg-neutral-100 text-neutral-600 hover:text-neutral-900'
@@ -579,10 +579,11 @@ export const EffectRackCard: React.FC<EffectRackCardProps> = ({
           icon={<Sliders size={14} strokeWidth={1.5} className="text-sky-400" />}
           isBypass={Boolean(filterParams.bypass)}
           bypassAriaLabel="Filter Bypass"
-          controlsClassName="gap-1.5 flex-wrap justify-end"
-          headerExtra={modeButtons}
           onToggleBypass={() => updateFilter({ bypass: !filterParams.bypass })}
         >
+          <div className="flex flex-wrap items-center gap-1 mb-2.5">
+            {modeButtons}
+          </div>
           <div className="flex items-center justify-between gap-2">
             <Knob
               id={cutoffKnobId}

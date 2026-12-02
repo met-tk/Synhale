@@ -65,31 +65,24 @@ export interface SettingsModalProps {
 interface TransitionNodeOption {
   key: BreathTransitionNode;
   title: string;
-  subtitle: string;
-  badge?: string;
 }
 
 const TRANSITION_NODE_OPTIONS: TransitionNodeOption[] = [
   {
     key: 'exhale_to_inhale',
-    title: '呼气结束 · 开始吸气',
-    subtitle: '新循环开启',
-    badge: '推荐'
+    title: '呼气结束 · 开始吸气'
   },
   {
     key: 'inhale_to_holdIn',
-    title: '吸气结束 · 开始屏息',
-    subtitle: '饱满留驻'
+    title: '吸气结束 · 开始屏息'
   },
   {
     key: 'holdIn_to_exhale',
-    title: '屏息结束 · 开始呼气',
-    subtitle: '舒缓释放'
+    title: '屏息结束 · 开始呼气'
   },
   {
     key: 'exhale_to_holdOut',
-    title: '呼气结束 · 空肺静息',
-    subtitle: '彻底放空'
+    title: '呼气结束 · 空肺静息'
   }
 ];
 
@@ -143,7 +136,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md select-none"
+      className="synhale-deck-scope fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md select-none"
       onClick={onClose}
     >
       <div
@@ -154,7 +147,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         aria-label="设置 · Settings"
         className={`relative w-full max-w-lg rounded-2xl border p-6 max-md:p-4 shadow-2xl flex flex-col max-h-[90vh] max-md:max-h-[calc(100dvh-2rem)] overflow-hidden transition-colors ${
           isDark
-            ? 'border-neutral-800 bg-[#09090b] text-slate-100'
+            ? 'border-neutral-800 bg-neutral-950 text-slate-100'
             : 'border-neutral-200 bg-white text-neutral-900 shadow-2xl'
         }`}
         onClick={e => e.stopPropagation()}
@@ -177,20 +170,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }`}>
                 设置 · Settings
               </h2>
-              
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Settings Dialog"
-            className={`p-1.5 rounded-lg border border-transparent transition-colors ${
+            title="关闭"
+            className={`w-7 h-7 flex items-center justify-center rounded-md border border-transparent transition-colors ${
               isDark
                 ? 'text-slate-400 hover:text-slate-100 hover:border-neutral-800 hover:bg-neutral-900'
                 : 'text-neutral-500 hover:text-neutral-900 hover:border-neutral-200 hover:bg-neutral-100'
             }`}
           >
-            <X size={15} />
+            <X size={15} strokeWidth={1.8} />
           </button>
         </div>
 
@@ -209,7 +202,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }`}>
                   色彩模式 · Theme
                 </span>
-                
               </div>
 
               {/* Theme Segment Buttons */}
@@ -221,32 +213,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   aria-label="深色模式"
+                  title="深色"
                   onClick={() => {
                     if (!isDark) onToggleTheme();
                   }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono transition-all ${
+                  className={`w-8 h-7 flex items-center justify-center rounded-md transition-all ${
                     isDark
-                      ? 'bg-neutral-800 text-sky-400 font-semibold shadow-sm border border-neutral-700'
+                      ? 'bg-neutral-800 text-sky-400 shadow-sm border border-neutral-700'
                       : 'text-neutral-500 hover:text-neutral-800'
                   }`}
                 >
-                  <Moon size={12} strokeWidth={1.8} />
-                  <span>深色</span>
+                  <Moon size={13} strokeWidth={1.8} />
                 </button>
                 <button
                   type="button"
                   aria-label="浅色模式"
+                  title="浅色"
                   onClick={() => {
                     if (isDark) onToggleTheme();
                   }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono transition-all ${
+                  className={`w-8 h-7 flex items-center justify-center rounded-md transition-all ${
                     !isDark
-                      ? 'bg-neutral-100 text-sky-600 font-semibold shadow-sm border border-neutral-300'
+                      ? 'bg-neutral-100 text-sky-600 shadow-sm border border-neutral-300'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <Sun size={12} strokeWidth={1.8} />
-                  <span>浅色</span>
+                  <Sun size={13} strokeWidth={1.8} />
                 </button>
               </div>
             </div>
@@ -320,29 +312,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               : 'border-neutral-200 bg-neutral-50/80'
           }`}>
             <div className="flex items-center justify-between">
-              <div className="flex items-start gap-2.5">
-                <div className={`p-1 rounded border mt-0.5 ${
+              <div className="flex items-center gap-2.5">
+                <div className={`p-1 rounded border ${
                   isDark
-                    ? 'bg-neutral-800 text-zinc-200 border-neutral-700'
-                    : 'bg-neutral-100 text-neutral-800 border-neutral-300'
+                    ? 'bg-sky-500/10 text-sky-400 border-sky-500/20'
+                    : 'bg-sky-50 text-sky-600 border-sky-200'
                 }`}>
                   <Sliders size={14} strokeWidth={1.8} />
                 </div>
-                <div>
-                  <span className={`text-xs font-semibold uppercase tracking-wider ${
-                    isDark ? 'text-slate-200' : 'text-neutral-800'
-                  }`}>
-                    指示器透明度 · Opacity
-                  </span>
-                  
-                </div>
+                <span className={`text-xs font-semibold uppercase tracking-wider ${
+                  isDark ? 'text-slate-200' : 'text-neutral-800'
+                }`}>
+                  指示器透明度 · Opacity
+                </span>
               </div>
 
               {/* Current Value Pill */}
-              <div className={`shrink-0 px-2.5 py-1 rounded text-xs font-mono font-semibold border ${
+              <div className={`shrink-0 px-2.5 py-1 rounded-md text-xs font-mono tabular-nums font-semibold border ${
                 isDark
-                  ? 'bg-neutral-950 border-neutral-800 text-zinc-100'
-                  : 'bg-white border-neutral-300 text-neutral-900 shadow-xs'
+                  ? 'bg-neutral-950 border-neutral-800 text-sky-300'
+                  : 'bg-white border-neutral-300 text-sky-700 shadow-xs'
               }`}>
                 {indicatorOpacity}%
               </div>
@@ -351,7 +340,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* Slider Control */}
             <div className="space-y-2 pt-1">
               <div className="flex items-center gap-3">
-                <span className={`text-[10px] font-mono ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>0%</span>
+                <span className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>0%</span>
                 <input
                   type="range"
                   min="0"
@@ -362,32 +351,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   aria-label="透明度滑块"
                   className={`flex-1 h-1.5 rounded-lg appearance-none cursor-pointer ${
                     isDark
-                      ? 'bg-neutral-800 accent-zinc-200'
-                      : 'bg-neutral-200 accent-neutral-800'
+                      ? 'bg-neutral-800 accent-sky-400'
+                      : 'bg-neutral-200 accent-sky-600'
                   }`}
                 />
-                <span className={`text-[10px] font-mono ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>100%</span>
+                <span className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>100%</span>
               </div>
 
               {/* Quick Preset Buttons */}
-              <div className="grid grid-cols-2 gap-1.5 pt-1 sm:flex sm:items-center">
+              <div className="grid grid-cols-4 gap-1.5 pt-1">
                 {[
-                  { label: '0% 隐藏', val: 0 },
-                  { label: '20% 最柔', val: 20 },
-                  { label: '50% 适中', val: 50 },
-                  { label: '100% 饱满', val: 100 }
+                  { label: '0%', ariaLabel: '0% 隐藏', val: 0 },
+                  { label: '20%', ariaLabel: '20% 最柔', val: 20 },
+                  { label: '50%', ariaLabel: '50% 适中', val: 50 },
+                  { label: '100%', ariaLabel: '100% 饱满', val: 100 }
                 ].map((item) => {
                   const isSelected = indicatorOpacity === item.val;
                   return (
                     <button
                       key={item.val}
                       type="button"
+                      aria-label={item.ariaLabel}
+                      title={item.ariaLabel}
                       onClick={() => onIndicatorOpacityChange?.(item.val)}
-                      className={`px-2.5 py-1 rounded text-[10px] font-mono border transition-all ${
+                      className={`px-2.5 py-1 rounded-md text-[10px] font-mono tabular-nums border transition-all ${
                         isSelected
                           ? isDark
-                            ? 'bg-zinc-800 text-zinc-100 border-zinc-600 shadow-xs font-semibold'
-                            : 'bg-neutral-200 text-neutral-950 border-neutral-400 shadow-xs font-semibold'
+                            ? 'bg-sky-500/15 text-sky-300 border-sky-500/50 shadow-xs font-semibold'
+                            : 'bg-sky-50 text-sky-800 border-sky-300 shadow-xs font-semibold'
                           : isDark
                             ? 'bg-neutral-950/60 text-slate-400 border-neutral-800 hover:text-slate-200'
                             : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-100'
@@ -401,50 +392,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {/* Precision Selector Sub-row */}
-            <div className={`pt-2.5 mt-1 border-t flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between ${
+            <div className={`pt-2.5 mt-1 border-t flex items-center justify-between gap-3 ${
               isDark ? 'border-neutral-800/60' : 'border-neutral-200'
             }`}>
-              <div>
-                <span className={`text-[11px] font-semibold tracking-wider font-mono uppercase ${
-                  isDark ? 'text-slate-300' : 'text-neutral-700'
-                }`}>
-                  显示精度 · Precision
-                </span>
-                
-              </div>
+              <span className={`text-[11px] font-semibold tracking-wider font-mono uppercase ${
+                isDark ? 'text-slate-300' : 'text-neutral-700'
+              }`}>
+                显示精度 · Precision
+              </span>
 
               <div className={`flex shrink-0 items-center gap-1 whitespace-nowrap p-0.5 rounded-lg border ${
                 isDark ? 'bg-neutral-950 border-neutral-800' : 'bg-white border-neutral-300 shadow-xs'
               }`}>
                 <button
                   type="button"
+                  aria-label="一位小数 · 4.2"
+                  title="一位小数 · 4.2"
                   onClick={() => onIndicatorPrecisionChange?.('decimal')}
-                  className={`px-2 py-1 rounded text-[10px] font-mono transition-all ${
+                  className={`px-2.5 py-1 rounded-md text-[10px] font-mono tabular-nums transition-all ${
                     indicatorPrecision === 'decimal'
                       ? isDark
-                        ? 'bg-neutral-800 text-zinc-100 font-semibold shadow-sm border border-neutral-700'
-                        : 'bg-neutral-200 text-neutral-950 font-semibold shadow-sm border border-neutral-300'
+                        ? 'bg-sky-500/15 text-sky-300 font-semibold shadow-sm border border-sky-500/50'
+                        : 'bg-sky-50 text-sky-800 font-semibold shadow-sm border border-sky-300'
                       : isDark
                         ? 'text-slate-400 hover:text-slate-200'
                         : 'text-neutral-500 hover:text-neutral-800'
                   }`}
                 >
-                  一位小数 · 4.2
+                  4.2
                 </button>
                 <button
                   type="button"
+                  aria-label="单个数字 · 4"
+                  title="单个数字 · 4"
                   onClick={() => onIndicatorPrecisionChange?.('integer')}
-                  className={`px-2 py-1 rounded text-[10px] font-mono transition-all ${
+                  className={`px-2.5 py-1 rounded-md text-[10px] font-mono tabular-nums transition-all ${
                     indicatorPrecision === 'integer'
                       ? isDark
-                        ? 'bg-neutral-800 text-zinc-100 font-semibold shadow-sm border border-neutral-700'
-                        : 'bg-neutral-200 text-neutral-950 font-semibold shadow-sm border border-neutral-300'
+                        ? 'bg-sky-500/15 text-sky-300 font-semibold shadow-sm border border-sky-500/50'
+                        : 'bg-sky-50 text-sky-800 font-semibold shadow-sm border border-sky-300'
                       : isDark
                         ? 'text-slate-400 hover:text-slate-200'
                         : 'text-neutral-500 hover:text-neutral-800'
                   }`}
                 >
-                  单个数字 · 4
+                  4
                 </button>
               </div>
             </div>
@@ -457,33 +449,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               : 'border-neutral-200 bg-neutral-50/80'
           }`}>
             <div className="flex items-center justify-between">
-              <div className="flex items-start gap-2.5">
-                <div className={`p-1 rounded border mt-0.5 ${
+              <div className="flex items-center gap-2.5">
+                <div className={`p-1 rounded border ${
                   isDark
-                    ? 'bg-neutral-800 text-zinc-200 border-neutral-700'
-                    : 'bg-neutral-100 text-neutral-800 border-neutral-300'
+                    ? 'bg-sky-500/10 text-sky-400 border-sky-500/20'
+                    : 'bg-sky-50 text-sky-600 border-sky-200'
                 }`}>
                   <Sliders size={14} strokeWidth={1.8} />
                 </div>
-                <div>
-                  <span className={`text-xs font-semibold uppercase tracking-wider ${
-                    isDark ? 'text-slate-200' : 'text-neutral-800'
-                  }`}>
-                    调制台缩放 · Deck Zoom
-                  </span>
-                  <p className={`text-[10px] mt-0.5 leading-relaxed ${
-                    isDark ? 'text-slate-400' : 'text-neutral-500'
-                  }`}>
-                    仅缩放硬件机架旋钮与推子密度，不影响全局
-                  </p>
-                </div>
+                <span className={`text-xs font-semibold uppercase tracking-wider ${
+                  isDark ? 'text-slate-200' : 'text-neutral-800'
+                }`}>
+                  调制台缩放 · Deck Zoom
+                </span>
               </div>
 
               {/* Current Value Pill */}
-              <div className={`shrink-0 px-2.5 py-1 rounded text-xs font-mono font-semibold border ${
+              <div className={`shrink-0 px-2.5 py-1 rounded-md text-xs font-mono tabular-nums font-semibold border ${
                 isDark
-                  ? 'bg-neutral-950 border-neutral-800 text-zinc-100'
-                  : 'bg-white border-neutral-300 text-neutral-900 shadow-xs'
+                  ? 'bg-neutral-950 border-neutral-800 text-sky-300'
+                  : 'bg-white border-neutral-300 text-sky-700 shadow-xs'
               }`}>
                 {deckScale}%
               </div>
@@ -492,7 +477,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* Slider Control */}
             <div className="space-y-2 pt-1">
               <div className="flex items-center gap-3">
-                <span className={`text-[10px] font-mono ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>{DECK_SCALE_MIN}%</span>
+                <span className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>{DECK_SCALE_MIN}%</span>
                 <input
                   type="range"
                   min={DECK_SCALE_MIN}
@@ -503,32 +488,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   aria-label="调制台缩放滑块"
                   className={`flex-1 h-1.5 rounded-lg appearance-none cursor-pointer ${
                     isDark
-                      ? 'bg-neutral-800 accent-zinc-200'
-                      : 'bg-neutral-200 accent-neutral-800'
+                      ? 'bg-neutral-800 accent-sky-400'
+                      : 'bg-neutral-200 accent-sky-600'
                   }`}
                 />
-                <span className={`text-[10px] font-mono ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>{DECK_SCALE_MAX}%</span>
+                <span className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>{DECK_SCALE_MAX}%</span>
               </div>
 
               {/* Quick Preset Buttons */}
               <div className="grid grid-cols-4 gap-1.5 pt-1">
                 {[
-                  { label: '70% 紧凑', val: 70 },
-                  { label: '85% 收窄', val: 85 },
-                  { label: '100% 标准', val: 100 },
-                  { label: '120% 放大', val: 120 }
+                  { label: '70%', title: '70% 紧凑', val: 70 },
+                  { label: '85%', title: '85% 收窄', val: 85 },
+                  { label: '100%', title: '100% 标准', val: 100 },
+                  { label: '120%', title: '120% 放大', val: 120 }
                 ].map((item) => {
                   const isSelected = deckScale === item.val;
                   return (
                     <button
                       key={item.val}
                       type="button"
+                      title={item.title}
                       onClick={() => onDeckScaleChange?.(item.val)}
-                      className={`px-2.5 py-1 rounded text-[10px] font-mono border transition-all ${
+                      className={`px-2.5 py-1 rounded-md text-[10px] font-mono tabular-nums border transition-all ${
                         isSelected
                           ? isDark
-                            ? 'bg-zinc-800 text-zinc-100 border-zinc-600 shadow-xs font-semibold'
-                            : 'bg-neutral-200 text-neutral-950 border-neutral-400 shadow-xs font-semibold'
+                            ? 'bg-sky-500/15 text-sky-300 border-sky-500/50 shadow-xs font-semibold'
+                            : 'bg-sky-50 text-sky-800 border-sky-300 shadow-xs font-semibold'
                           : isDark
                             ? 'bg-neutral-950/60 text-slate-400 border-neutral-800 hover:text-slate-200'
                             : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-100'
@@ -552,22 +538,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className={`flex items-center justify-between border-b pb-3 ${
               isDark ? 'border-neutral-800/60' : 'border-neutral-200'
             }`}>
-              <div className="flex items-start gap-2.5">
-                <div className={`p-1 rounded border mt-0.5 ${
+              <div className="flex items-center gap-2.5">
+                <div className={`p-1 rounded border ${
                   isDark
                     ? 'bg-sky-500/10 text-sky-400 border-sky-500/20'
                     : 'bg-sky-50 text-sky-600 border-sky-200'
                 }`}>
                   <Bell size={14} strokeWidth={1.8} />
                 </div>
-                <div>
-                  <span className={`text-xs font-semibold uppercase tracking-wider ${
-                    isDark ? 'text-slate-200' : 'text-neutral-800'
-                  }`}>
-                    转换提示音 · Cues
-                  </span>
-                  
-                </div>
+                <span className={`text-xs font-semibold uppercase tracking-wider ${
+                  isDark ? 'text-slate-200' : 'text-neutral-800'
+                }`}>
+                  转换提示音 · Cues
+                </span>
               </div>
 
               {/* Master Switch */}
@@ -601,21 +584,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <label className={`text-[10px] font-mono uppercase font-semibold tracking-wider ${
                       isDark ? 'text-slate-400' : 'text-neutral-500'
                     }`}>
-                      提示音色
+                      提示音色 · Timbre
                     </label>
                     <button
                       type="button"
                       onClick={() => handleAudition(cueSettings.preset)}
                       aria-label={`试听当前提示音: ${CUE_PRESETS[cueSettings.preset]?.name || ''}`}
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[10px] font-mono border transition-colors ${
+                      className={`w-7 h-7 flex items-center justify-center rounded-md border transition-colors ${
                         isDark
                           ? 'bg-neutral-800 hover:bg-neutral-700 text-sky-300 border-neutral-700'
                           : 'bg-white hover:bg-neutral-100 text-sky-700 border-neutral-300 shadow-xs'
                       }`}
                       title="试听当前提示音"
                     >
-                      <Volume2 size={11} strokeWidth={1.8} />
-                      <span>试听</span>
+                      <Volume2 size={13} strokeWidth={1.8} />
                     </button>
                   </div>
 
@@ -627,11 +609,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           key={p.id}
                           type="button"
                           aria-label={`选择预置: ${p.name}`}
+                          title={p.description}
                           onClick={() => {
                             onCueSettingsChange({ ...cueSettings, preset: p.id });
                             handleAudition(p.id);
                           }}
-                          className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all ${
+                          className={`flex items-center justify-between p-2.5 rounded-lg border text-left transition-all ${
                             isSelected
                               ? isDark
                                 ? 'border-sky-500/80 bg-sky-500/10 text-slate-100 shadow-[0_0_8px_rgba(56,189,248,0.15)]'
@@ -641,30 +624,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 : 'border-neutral-200 bg-white text-neutral-600 hover:text-neutral-900 hover:border-neutral-300 shadow-xs'
                           }`}
                         >
-                          <div className="flex items-center justify-between w-full">
-                            <span className={`text-xs font-medium font-sans ${
-                              isSelected
-                                ? isDark ? 'text-sky-300' : 'text-sky-800'
-                                : isDark ? 'text-slate-200' : 'text-neutral-800'
-                            }`}>
-                              {p.name}
-                            </span>
-                            <span className={`text-[9px] font-mono px-1 py-0.2 rounded border ${
-                              isSelected
-                                ? isDark
-                                  ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
-                                  : 'bg-sky-100 text-sky-700 border-sky-300'
-                                : isDark
-                                  ? 'bg-neutral-900 text-slate-400 border-neutral-800'
-                                  : 'bg-neutral-100 text-neutral-500 border-neutral-200'
-                            }`}>
-                              {p.tag}
-                            </span>
-                          </div>
-                          <span className={`text-[9px] font-mono mt-1 line-clamp-1 ${
-                            isDark ? 'text-slate-400' : 'text-neutral-500'
+                          <span className={`text-xs font-medium font-sans ${
+                            isSelected
+                              ? isDark ? 'text-sky-300' : 'text-sky-800'
+                              : isDark ? 'text-slate-200' : 'text-neutral-800'
                           }`}>
-                            {p.description}
+                            {p.name}
+                          </span>
+                          <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${
+                            isSelected
+                              ? isDark
+                                ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                : 'bg-sky-100 text-sky-700 border-sky-300'
+                              : isDark
+                                ? 'bg-neutral-900 text-slate-400 border-neutral-800'
+                                : 'bg-neutral-100 text-neutral-500 border-neutral-200'
+                          }`}>
+                            {p.tag}
                           </span>
                         </button>
                       );
@@ -678,9 +654,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <label className={`text-[10px] font-mono uppercase font-semibold tracking-wider ${
                       isDark ? 'text-slate-400' : 'text-neutral-500'
                     }`}>
-                      音量
+                      音量 · Volume
                     </label>
-                    <span className="text-[10px] font-mono text-sky-400 font-semibold">
+                    <span className="text-[10px] font-mono tabular-nums text-sky-400 font-semibold">
                       {Math.round(cueSettings.volume * 100)}%
                     </span>
                   </div>
@@ -702,7 +678,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <label className={`text-[10px] font-mono uppercase font-semibold tracking-wider block ${
                     isDark ? 'text-slate-400' : 'text-neutral-500'
                   }`}>
-                    触发节点
+                    触发节点 · Nodes
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {TRANSITION_NODE_OPTIONS.map(node => {
@@ -723,36 +699,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 : 'border-neutral-200 bg-white text-neutral-500 hover:text-neutral-800 shadow-xs'
                           }`}
                         >
-                          <div className="flex flex-col min-w-0 pr-2">
-                            <div className="flex items-center gap-1.5">
-                              <span className={`text-xs font-medium font-sans ${
-                                isChecked
-                                  ? isDark ? 'text-sky-300' : 'text-sky-900'
-                                  : isDark ? 'text-slate-300' : 'text-neutral-700'
-                              }`}>
-                                {node.title}
-                              </span>
-                              {node.badge && (
-                                <span className={`text-[8px] font-mono px-1 py-0.2 rounded border ${
-                                  isDark
-                                    ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
-                                    : 'bg-sky-100 text-sky-700 border-sky-300'
-                                }`}>
-                                  {node.badge}
-                                </span>
-                              )}
-                            </div>
-                            <span className={`text-[9px] font-mono truncate mt-0.5 ${
-                              isDark ? 'text-slate-400' : 'text-neutral-500'
-                            }`}>
-                              {node.subtitle}
-                            </span>
-                          </div>
+                          <span className={`text-xs font-medium font-sans truncate pr-2 ${
+                            isChecked
+                              ? isDark ? 'text-sky-300' : 'text-sky-900'
+                              : isDark ? 'text-slate-300' : 'text-neutral-700'
+                          }`}>
+                            {node.title}
+                          </span>
 
                           <div
                             className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
                               isChecked
-                                ? 'border-sky-400 bg-sky-500 text-neutral-950'
+                                ? isDark
+                                  ? 'border-sky-400 bg-sky-500 text-neutral-950'
+                                  : 'border-sky-600 bg-sky-600 text-white'
                                 : isDark
                                   ? 'border-neutral-700 bg-neutral-900 text-transparent'
                                   : 'border-neutral-300 bg-neutral-100 text-transparent'
@@ -779,26 +739,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className={`flex items-center justify-between border-b pb-3 ${
               isDark ? 'border-neutral-800/60' : 'border-neutral-200'
             }`}>
-              <div className="flex items-start gap-2.5">
-                <div className={`p-1 rounded border mt-0.5 ${
+              <div className="flex items-center gap-2.5">
+                <div className={`p-1 rounded border ${
                   isDark
                     ? 'bg-sky-500/10 text-sky-400 border-sky-500/20'
                     : 'bg-sky-50 text-sky-600 border-sky-200'
                 }`}>
                   <EllipsisVertical size={14} strokeWidth={1.8} />
                 </div>
-                <div>
-                  <span className={`text-xs font-semibold uppercase tracking-wider ${
-                    isDark ? 'text-slate-200' : 'text-neutral-800'
-                  }`}>
-                    周期念珠 · Beads
-                  </span>
-                  <p className={`text-[10px] mt-0.5 leading-relaxed ${
-                    isDark ? 'text-slate-400' : 'text-neutral-500'
-                  }`}>
-                    完成一息点亮一珠，光带即进度
-                  </p>
-                </div>
+                <span className={`text-xs font-semibold uppercase tracking-wider ${
+                  isDark ? 'text-slate-200' : 'text-neutral-800'
+                }`}>
+                  周期念珠 · Beads
+                </span>
               </div>
 
               {/* Master Switch */}
@@ -825,13 +778,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {cycleTrackerSettings.visible && (
-              <div className="space-y-2 pt-1">
+              <div className="space-y-2.5 pt-1">
                 {/* Position Toggle: left edge vs top strand */}
                 <div className="flex items-center justify-between">
                   <label className={`text-[10px] font-mono uppercase font-semibold tracking-wider ${
                     isDark ? 'text-slate-400' : 'text-neutral-500'
                   }`}>
-                    念珠位置
+                    念珠位置 · Position
                   </label>
                   <div className="flex items-center gap-1.5">
                     {([
@@ -845,7 +798,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => onCycleTrackerSettingsChange?.({ ...cycleTrackerSettings, position: item.val })}
-                          className={`px-2.5 py-1 rounded text-[10px] font-mono border transition-all ${
+                          className={`px-2.5 py-1 rounded-md text-[10px] font-sans border transition-all ${
                             isSelected
                               ? isDark
                                 ? 'bg-sky-500/15 text-sky-300 border-sky-500/50 shadow-xs font-semibold'
@@ -866,17 +819,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <label className={`text-[10px] font-mono uppercase font-semibold tracking-wider ${
                     isDark ? 'text-slate-400' : 'text-neutral-500'
                   }`}>
-                    念珠容量
+                    念珠容量 · Capacity
                   </label>
-                  <span className={`text-[10px] font-mono font-semibold ${
+                  <span className={`text-[10px] font-mono tabular-nums font-semibold ${
                     isDark ? 'text-sky-300' : 'text-sky-700'
                   }`}>
-                    {cycleTrackerSettings.capacity} 周期
+                    {cycleTrackerSettings.capacity}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <span className={`text-[10px] font-mono ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>{CYCLE_CAPACITY_MIN}</span>
+                  <span className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>{CYCLE_CAPACITY_MIN}</span>
                   <input
                     type="range"
                     min={CYCLE_CAPACITY_MIN}
@@ -891,24 +844,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         : 'bg-neutral-200 accent-sky-600'
                     }`}
                   />
-                  <span className={`text-[10px] font-mono ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>{CYCLE_CAPACITY_MAX}</span>
+                  <span className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>{CYCLE_CAPACITY_MAX}</span>
                 </div>
 
                 {/* Quick Preset Buttons */}
                 <div className="grid grid-cols-4 gap-1.5 pt-1">
                   {[
-                    { label: '8 短息', val: 8 },
-                    { label: '12 默认', val: 12 },
-                    { label: '21 深入', val: 21 },
-                    { label: '36 长修', val: 36 }
+                    { label: '8', title: '8 周期 · 短息', val: 8 },
+                    { label: '12', title: '12 周期 · 标准', val: 12 },
+                    { label: '21', title: '21 周期 · 深入', val: 21 },
+                    { label: '36', title: '36 周期 · 长修', val: 36 }
                   ].map((item) => {
                     const isSelected = cycleTrackerSettings.capacity === item.val;
                     return (
                       <button
                         key={item.val}
                         type="button"
+                        title={item.title}
                         onClick={() => onCycleTrackerSettingsChange?.({ ...cycleTrackerSettings, capacity: item.val })}
-                        className={`px-2.5 py-1 rounded text-[10px] font-mono border transition-all ${
+                        className={`px-2.5 py-1 rounded-md text-[10px] font-mono tabular-nums border transition-all ${
                           isSelected
                             ? isDark
                               ? 'bg-sky-500/15 text-sky-300 border-sky-500/50 shadow-xs font-semibold'
@@ -923,17 +877,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     );
                   })}
                 </div>
-
-                <p className={`text-[9px] font-mono pt-0.5 ${
-                  isDark ? 'text-slate-500' : 'text-neutral-400'
-                }`}>
-                  存满自动收束，再播开启新一轮
-                </p>
               </div>
             )}
           </div>
 
-          {/* Section 3: Software Info & Credits */}
+          {/* Section 5: Software Info & Credits */}
           <div className={`p-4 rounded-xl border flex flex-col gap-3 ${
             isDark
               ? 'border-neutral-800/80 bg-neutral-900/40'
@@ -949,18 +897,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }`}>
                 <Info size={14} strokeWidth={1.8} />
               </div>
-              <div>
-                <span className={`text-xs font-semibold uppercase tracking-wider ${
-                  isDark ? 'text-slate-200' : 'text-neutral-800'
-                }`}>
-                  关于
-                </span>
-                <p className={`text-[10px] mt-0.5 ${
-                  isDark ? 'text-slate-400' : 'text-neutral-500'
-                }`}>
-                  半模块化数字呼吸合成器与沉浸式声疗系统
-                </p>
-              </div>
+              <span className={`text-xs font-semibold uppercase tracking-wider ${
+                isDark ? 'text-slate-200' : 'text-neutral-800'
+              }`}>
+                关于 · About
+              </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5 pt-1">
@@ -970,9 +911,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className={`text-[10px] font-mono uppercase tracking-wider block ${
                   isDark ? 'text-slate-500' : 'text-neutral-400'
                 }`}>
-                  版本
+                  版本 · Version
                 </span>
-                <span className={`text-xs font-mono font-medium mt-1 inline-block ${
+                <span className={`text-xs font-mono tabular-nums font-medium mt-1 inline-block ${
                   isDark ? 'text-sky-300' : 'text-sky-700'
                 }`}>
                   {APP_VERSION}
@@ -985,7 +926,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className={`text-[10px] font-mono uppercase tracking-wider block ${
                   isDark ? 'text-slate-500' : 'text-neutral-400'
                 }`}>
-                  制作人
+                  制作人 · Creator
                 </span>
                 <a
                   href="https://space.bilibili.com/24340298"
@@ -1012,20 +953,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             type="button"
             onClick={handleResetDefaults}
-            className={`flex items-center gap-1.5 text-xs font-mono transition-colors ${
-              isDark ? 'text-slate-400 hover:text-slate-200' : 'text-neutral-500 hover:text-neutral-800'
+            aria-label="恢复默认"
+            title="恢复默认"
+            className={`w-8 h-8 rounded-md border flex items-center justify-center transition-colors ${
+              isDark
+                ? 'border-neutral-800 text-slate-400 hover:text-slate-200 hover:bg-neutral-900'
+                : 'border-neutral-300 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
             }`}
           >
-            <RotateCcw size={12} strokeWidth={1.8} />
-            <span>恢复默认</span>
+            <RotateCcw size={14} strokeWidth={1.8} />
           </button>
 
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-neutral-950 text-xs font-semibold shadow-[0_0_12px_rgba(56,189,248,0.25)] transition-all font-sans"
+            aria-label="完成"
+            title="完成"
+            className={`h-8 w-10 rounded-md flex items-center justify-center transition-all ${
+              isDark
+                ? 'bg-sky-500 hover:bg-sky-400 text-neutral-950 shadow-[0_0_12px_rgba(56,189,248,0.25)]'
+                : 'bg-sky-600 hover:bg-sky-700 text-white shadow-sm'
+            }`}
           >
-            完成
+            <Check size={15} strokeWidth={2.2} />
           </button>
         </div>
       </div>

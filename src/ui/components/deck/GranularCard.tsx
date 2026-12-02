@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Sparkles, Disc, Upload, Loader2, X } from 'lucide-react';
+import { Sparkles, Disc, Upload, Loader2, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   ChannelStripParams,
   DeepPartial,
@@ -233,9 +233,9 @@ export const GranularCard: React.FC<GranularCardProps> = ({
         isDark ? 'border-neutral-800 bg-neutral-950/90' : 'border-neutral-200 bg-white shadow-2xs'
       }`}>
         <div className="flex items-center gap-1.5 min-w-0">
-          <Disc size={13} strokeWidth={1.5} className="text-cyan-400 shrink-0" />
-          <span className={`text-[10px] font-mono shrink-0 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-            采样源
+          <Disc size={13} strokeWidth={1.5} className="text-sky-400 shrink-0" />
+          <span className={`text-[10px] font-mono uppercase tracking-wider shrink-0 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+            采样 · SAMPLE
           </span>
           <div className="flex items-center gap-1">
             <button
@@ -249,11 +249,11 @@ export const GranularCard: React.FC<GranularCardProps> = ({
               }}
               title="上一个采样"
               aria-label="Previous Sample"
-              className={`px-1.5 py-0.5 rounded border text-[9px] font-mono transition-colors ${
+              className={`w-6 h-5 flex items-center justify-center rounded-md border transition-colors ${
                 isDark ? 'border-neutral-800 bg-neutral-900 text-slate-300 hover:bg-neutral-800' : 'border-neutral-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
-              &lt;
+              <ChevronLeft size={11} strokeWidth={2} />
             </button>
             <select
               value={granularParams.sampleId || 'handpan'}
@@ -280,11 +280,11 @@ export const GranularCard: React.FC<GranularCardProps> = ({
               }}
               title="下一个采样"
               aria-label="Next Sample"
-              className={`px-1.5 py-0.5 rounded border text-[9px] font-mono transition-colors ${
+              className={`w-6 h-5 flex items-center justify-center rounded-md border transition-colors ${
                 isDark ? 'border-neutral-800 bg-neutral-900 text-slate-300 hover:bg-neutral-800' : 'border-neutral-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
-              &gt;
+              <ChevronRight size={11} strokeWidth={2} />
             </button>
             <input
               ref={fileInputRef}
@@ -307,12 +307,12 @@ export const GranularCard: React.FC<GranularCardProps> = ({
               aria-label="Import Custom Audio"
               title="导入本地音频素材"
               data-testid={`granular-import-btn-${sourceId}`}
-              className={`p-1 rounded border transition-colors cursor-pointer ${
+              className={`p-1 rounded-md border transition-colors cursor-pointer ${
                 isImporting
-                  ? 'opacity-50 cursor-wait border-neutral-800 bg-neutral-900 text-cyan-400'
+                  ? 'opacity-50 cursor-wait border-neutral-800 bg-neutral-900 text-sky-400'
                   : isDark
-                    ? 'border-neutral-800 bg-neutral-900 text-cyan-400 hover:bg-neutral-800 hover:border-cyan-500/60'
-                    : 'border-neutral-200 bg-slate-100 text-cyan-700 hover:bg-slate-200 hover:border-cyan-400'
+                    ? 'border-neutral-800 bg-neutral-900 text-sky-400 hover:bg-neutral-800 hover:border-sky-500/60'
+                    : 'border-neutral-200 bg-slate-100 text-sky-700 hover:bg-slate-200 hover:border-sky-400'
               }`}
             >
               {isImporting ? (
@@ -335,7 +335,7 @@ export const GranularCard: React.FC<GranularCardProps> = ({
                 onClick={() => updateGranular({ direction: dir })}
                 aria-pressed={granularParams.direction === dir}
                 title={`方向 ${dir}`}
-                className={`px-1.5 py-0.5 text-[9px] font-mono rounded border transition-colors ${
+                className={`px-1.5 py-0.5 text-[9px] font-mono uppercase rounded-md border transition-colors ${
                   granularParams.direction === dir
                     ? 'border-sky-500/60 bg-sky-500/20 text-sky-300 font-medium'
                     : isDark
@@ -359,7 +359,7 @@ export const GranularCard: React.FC<GranularCardProps> = ({
                 onClick={() => updateGranular({ mode: m })}
                 aria-pressed={(granularParams.mode ?? 'ambient') === m}
                 title={`发声 ${m}`}
-                className={`px-1.5 py-0.5 text-[9px] font-mono rounded border transition-colors ${
+                className={`px-1.5 py-0.5 text-[9px] font-mono uppercase rounded-md border transition-colors ${
                   (granularParams.mode ?? 'ambient') === m
                     ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300 font-medium'
                     : isDark
@@ -402,15 +402,12 @@ export const GranularCard: React.FC<GranularCardProps> = ({
         <div className="flex items-center justify-between gap-1 mb-1">
           <div className="flex items-center gap-1.5">
             <span className={`text-[9px] font-mono uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-              调式量化
+              调式 · SCALE
             </span>
             <span className="text-[9px] font-mono text-emerald-400 font-semibold">
               {SCALE_LIST.find(s => s.id === (granularParams.scale || 'pentatonic-major'))?.name || '五声大调'}
             </span>
           </div>
-          <span className="text-[8px] font-mono text-slate-500 hidden sm:inline">
-            疗愈调式 · 432Hz
-          </span>
         </div>
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5" role="group" aria-label="Harmonic Scales">
           {SCALE_LIST.map(scale => {
@@ -422,7 +419,7 @@ export const GranularCard: React.FC<GranularCardProps> = ({
                 aria-pressed={isCurrent}
                 onClick={() => updateGranular({ scale: scale.id })}
                 title={`${scale.name} · ${scale.description}`}
-                className={`px-1.5 py-0.5 text-[9px] font-mono rounded border transition-colors ${
+                className={`px-1.5 py-0.5 text-[9px] font-mono uppercase rounded-md border transition-colors ${
                   isCurrent
                     ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300 font-medium'
                     : isDark

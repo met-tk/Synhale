@@ -226,3 +226,62 @@ export function repairThemeId(raw: unknown, mode: ThemeMode): ThemeId {
   }
   return mode === 'dark' ? DEFAULT_DARK_THEME_ID : DEFAULT_LIGHT_THEME_ID;
 }
+
+export interface BreathStageVisualMeta {
+  labelZh: string;
+  labelEn: string;
+  bilingual: string;
+  strokeDark: string;
+  strokeLight: string;
+  textDarkClass: string;
+  textLightClass: string;
+  activeBgDarkClass: string;
+  activeBgLightClass: string;
+}
+
+export const BREATH_STAGE_META: Record<'inhale' | 'holdIn' | 'exhale' | 'holdOut', BreathStageVisualMeta> = {
+  inhale: {
+    labelZh: '吸气',
+    labelEn: 'INHALE',
+    bilingual: '吸气 · Inhale',
+    strokeDark: '#38bdf8',
+    strokeLight: '#0284c7',
+    textDarkClass: 'text-sky-400',
+    textLightClass: 'text-sky-600',
+    activeBgDarkClass: 'bg-sky-500/[0.08]',
+    activeBgLightClass: 'bg-sky-500/[0.10]'
+  },
+  holdIn: {
+    labelZh: '屏息',
+    labelEn: 'HOLD IN',
+    bilingual: '屏息 · Hold In',
+    strokeDark: '#818cf8',
+    strokeLight: '#4f46e5',
+    textDarkClass: 'text-indigo-400',
+    textLightClass: 'text-indigo-600',
+    activeBgDarkClass: 'bg-indigo-500/[0.08]',
+    activeBgLightClass: 'bg-indigo-500/[0.10]'
+  },
+  exhale: {
+    labelZh: '呼气',
+    labelEn: 'EXHALE',
+    bilingual: '呼气 · Exhale',
+    strokeDark: '#2dd4bf',
+    strokeLight: '#0d9488',
+    textDarkClass: 'text-teal-400',
+    textLightClass: 'text-teal-600',
+    activeBgDarkClass: 'bg-teal-500/[0.08]',
+    activeBgLightClass: 'bg-teal-500/[0.10]'
+  },
+  holdOut: {
+    labelZh: '静息',
+    labelEn: 'HOLD OUT',
+    bilingual: '静息 · Hold Out',
+    strokeDark: '#94a3b8',
+    strokeLight: '#64748b',
+    textDarkClass: 'text-slate-400',
+    textLightClass: 'text-slate-600',
+    activeBgDarkClass: 'bg-slate-500/[0.08]',
+    activeBgLightClass: 'bg-slate-500/[0.10]'
+  }
+};

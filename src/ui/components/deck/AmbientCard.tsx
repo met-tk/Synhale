@@ -311,7 +311,7 @@ export const AmbientCard: React.FC<AmbientCardProps> = ({
       <div className="mb-3">
         <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400 mb-1.5 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span>自然声景</span>
+            <span>声景 · SOUNDSCAPE</span>
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -452,15 +452,6 @@ export const AmbientCard: React.FC<AmbientCardProps> = ({
           })}
         </div>
 
-        {/* Current Theme Detail Sub-row */}
-        <div className="flex items-center justify-between text-[8px] font-mono text-slate-500 mb-1 px-0.5">
-          <span className={`font-medium truncate ${isDark ? 'text-teal-400/90' : 'text-teal-700'}`}>
-            {allThemes[soundscapePage]?.name}
-          </span>
-          <span className="truncate max-w-[280px] opacity-75 hidden sm:inline-block">
-            {allThemes[soundscapePage]?.desc}
-          </span>
-        </div>
 
         {/* Sliding Carousel Viewport with Mouse Drag / Swipe */}
         <div

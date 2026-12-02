@@ -206,8 +206,8 @@ export const SerumLfoScope: React.FC<SerumLfoScopeProps> = ({
           <span className={`px-1.5 py-0.5 rounded text-[8px] border font-bold uppercase tracking-wider ${
             isUni
               ? isDark
-                ? 'border-purple-500/50 bg-purple-950/60 text-purple-300'
-                : 'border-purple-300 bg-purple-100 text-purple-800'
+                ? 'border-indigo-500/50 bg-indigo-950/60 text-indigo-300'
+                : 'border-indigo-300 bg-indigo-100 text-indigo-800'
               : isDark
                 ? 'border-sky-500/50 bg-sky-950/60 text-sky-300'
                 : 'border-sky-300 bg-sky-100 text-sky-800'

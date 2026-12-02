@@ -64,19 +64,20 @@ export function renderLissajousKnot(
   // Strictly calibrated boundary: maxOuterR * 1.4 <= 0.385 * minDim
   const minOuterR = minDim * 0.138;
   const maxOuterR = minDim * 0.262;
-  const radius = (minOuterR + (maxOuterR - minOuterR) * macro) * (1 + 0.05 * oscA);
+  const radius = (minOuterR + (maxOuterR - minOuterR) * macro) * (1 + 0.05 * oscA * macro);
 
   // Continuous resonance derived smoothly from tension and prana bloom
-  const resonance = motion.tension > 0.5 ? ((motion.tension - 0.5) / 0.5) * (0.5 + 0.5 * Math.sin(safeTime * 2.8)) : 0;
+  const tRes = motion.tension > 0.5 ? (motion.tension - 0.5) / 0.5 : 0;
+  const resonance = tRes * tRes * (0.5 + 0.5 * Math.sin(safeTime * 2.8));
 
   // =========================================================================
   // LAYER 0: Subtle Radial Harmonic Glow Aura (Ethereal Depth)
   // =========================================================================
-  if (typeof ctx.createRadialGradient === 'function' && macro > 0.08) {
+  if (typeof ctx.createRadialGradient === 'function' && macro > 0.002) {
     const auraR = radius * 1.25;
     const grad = ctx.createRadialGradient(0, 0, radius * 0.08, 0, 0, auraR);
-    const coreAlpha = (0.035 + 0.045 * macro + 0.02 * resonance).toFixed(3);
-    const midAlpha = (0.010 + 0.018 * macro).toFixed(3);
+    const coreAlpha = (0.080 * macro + 0.02 * resonance).toFixed(3);
+    const midAlpha = (0.028 * macro).toFixed(3);
     grad.addColorStop(0, `${mono}${coreAlpha})`);
     grad.addColorStop(0.55, `${mono}${midAlpha})`);
     grad.addColorStop(1, `${mono}0.000)`);
@@ -126,46 +127,10 @@ export function renderLissajousKnot(
   const phaseY = baseTheta * 0.75;
   const phaseZ = baseTheta * 1.25 + kineticTwist * 0.8;
 
-  // Continuous monotonic forward rotational drive across all 4 stages (including Exhale):
-  // Exactly completes 2*PI across the 4 stages with C1 smoothstep transitions (zero jumps across cycle restarts)
-  const p = Math.max(0, Math.min(1, params.stageProgress));
-  const smoothP = p * p * (3 - 2 * p);
-
-  let stageRotation = 0;
-  switch (params.stage) {
-    case 'inhale':
-      stageRotation = 2.80 * smoothP;
-      break;
-    case 'holdIn':
-      stageRotation = 2.80 + 0.34 * smoothP + 0.015 * Math.sin(p * Math.PI) * Math.sin(safeTime * 2.0);
-      break;
-    case 'exhale':
-      stageRotation = 3.14 + 2.80 * smoothP;
-      break;
-    case 'holdOut':
-      stageRotation = 5.94 + (Math.PI * 2 - 5.94) * smoothP;
-      break;
-  }
-
-  let stageYaw = 0;
-  switch (params.stage) {
-    case 'inhale':
-      stageYaw = 2.80 * smoothP;
-      break;
-    case 'holdIn':
-      stageYaw = 2.80 + 0.25 * smoothP + 0.010 * Math.sin(p * Math.PI) * Math.sin(safeTime * 1.8);
-      break;
-    case 'exhale':
-      stageYaw = 3.05 + 2.80 * smoothP;
-      break;
-    case 'holdOut':
-      stageYaw = 5.85 + (Math.PI * 2 - 5.85) * smoothP;
-      break;
-  }
-
-  // 3D camera Euler tumbling & dynamic breath rotation torque
-  const rollZ0 = safeTime * 0.15 + stageRotation;
-  const yawY0 = safeTime * 0.12 + stageYaw;
+  // 3D camera Euler tumbling driven continuously by time-dilated safeTime:
+  // Strictly C1-continuous across zero-hold rhythms (e.g. 4-7-8, Coherent 5.5s) and cycle restarts
+  const rollZ0 = safeTime * 0.46;
+  const yawY0 = safeTime * 0.38;
   const tiltX0 = 0.42 + 0.15 * Math.sin(safeTime * 0.35);
 
   const cosRoll0 = Math.cos(rollZ0);
@@ -175,9 +140,9 @@ export function renderLissajousKnot(
   const cosTilt0 = Math.cos(tiltX0);
   const sinTilt0 = Math.sin(tiltX0);
 
-  // Counter-chiral rotation angles for Beam 1 (Opposing twist for moire interference, continuing forward with exact 2*PI period)
-  const rollZ1 = safeTime * -0.09 - stageRotation;
-  const yawY1 = safeTime * -0.08 - stageYaw;
+  // Counter-chiral rotation angles for Beam 1 (Opposing twist for moire interference)
+  const rollZ1 = safeTime * -0.34;
+  const yawY1 = safeTime * -0.28;
   const cosRoll1 = Math.cos(rollZ1);
   const sinRoll1 = Math.sin(rollZ1);
   const cosYaw1 = Math.cos(yawY1);
@@ -323,7 +288,8 @@ export function renderLissajousKnot(
 
   // Concentric focal halos at 4 cardinal antinodes: continuous fade-in with tension
   if (motion.tension > 0.40) {
-    const haloAlpha = (0.28 * ((motion.tension - 0.40) / 0.60)).toFixed(3);
+    const uHalo = (motion.tension - 0.40) / 0.60;
+    const haloAlpha = (0.28 * uHalo * uHalo).toFixed(3);
     ctx.beginPath();
     ctx.lineWidth = 0.65;
     ctx.strokeStyle = `${mono}${haloAlpha})`;

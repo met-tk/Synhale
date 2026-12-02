@@ -37,9 +37,9 @@ describe('CustomRhythmModal UI Component', () => {
 
     // 4 stages
     expect(screen.getByText('吸气')).toBeDefined();
-    expect(screen.getByText('吸气屏息')).toBeDefined();
+    expect(screen.getByText('屏息')).toBeDefined();
     expect(screen.getByText('呼气')).toBeDefined();
-    expect(screen.getByText('呼气屏息')).toBeDefined();
+    expect(screen.getByText('静息')).toBeDefined();
 
     // Template pills
     expect(screen.getByText('四方平衡')).toBeDefined();

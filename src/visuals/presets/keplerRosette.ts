@@ -51,31 +51,11 @@ export function renderKeplerRosette(
   const rOuterBase = minDim * (0.168 + 0.098 * motion.macro);
   const rInnerBase = rOuterBase * (0.56 + 0.08 * motion.aperture);
 
-  // Continuous monotonic forward stage rotational progression
-  // Exactly completes 2*PI across the 4 stages with C1 smoothstep transitions (zero jumps across cycle restarts)
-  const p = Math.max(0, Math.min(1, params.stageProgress));
-  const smoothP = p * p * (3 - 2 * p);
-  let stageRotation = 0;
-  switch (params.stage) {
-    case 'inhale':
-      stageRotation = 2.80 * smoothP;
-      break;
-    case 'holdIn':
-      stageRotation = 2.80 + 0.34 * smoothP + 0.012 * Math.sin(p * Math.PI) * Math.sin(safeTime * 2.0);
-      break;
-    case 'exhale':
-      stageRotation = 3.14 + 2.80 * smoothP;
-      break;
-    case 'holdOut':
-      stageRotation = 5.94 + (Math.PI * 2 - 5.94) * smoothP;
-      break;
-  }
-
-  // Apsidal precession of the orbital axes
-  const precessionAngle = safeTime * 0.12 + stageRotation;
+  // Apsidal precession of the orbital axes driven continuously by time-dilated safeTime
+  const precessionAngle = safeTime * 0.36;
 
   // Keplerian orbital speeds
-  const omegaOuter = 0.22;
+  const omegaOuter = 0.42;
 
   // =========================================================================
   // LAYER 1: Dual Concentric Planetary Orbital Tracks
@@ -127,7 +107,7 @@ export function renderKeplerRosette(
   // Breath aperture subtly modulates the phase span of the mandala bloom
   const phaseSpan = Math.PI * 16.0; // 8 full outer revolutions for complete 13:8 closure
   for (let k = 0; k < CHORD_SAMPLES; k++) {
-    const t = (k / CHORD_SAMPLES) * phaseSpan + safeTime * omegaOuter + stageRotation;
+    const t = (k / CHORD_SAMPLES) * phaseSpan + safeTime * omegaOuter;
 
     const angleInner = t * (RESONANCE_RATIO_NUMERATOR / RESONANCE_RATIO_DENOMINATOR);
     const angleOuter = t;

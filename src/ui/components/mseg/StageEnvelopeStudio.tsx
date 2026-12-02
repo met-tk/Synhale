@@ -13,6 +13,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { ThemeContext } from '../../theme/ThemeProvider';
+import { BREATH_STAGE_META } from '../../theme';
 import { useBackDismiss, useModalDialog } from '../../hooks/useModalDialog';
 import type {
   CurveControlPoint,
@@ -51,31 +52,36 @@ const STAGES: {
   key: BreathStage;
   label: string;
   enLabel: string;
-  accentColor: string;
+  accentColorDark: string;
+  accentColorLight: string;
 }[] = [
   {
     key: 'inhale',
-    label: '吸气',
+    label: BREATH_STAGE_META.inhale.labelZh,
     enLabel: 'Inhale',
-    accentColor: '#38bdf8' // Sky 400
+    accentColorDark: BREATH_STAGE_META.inhale.strokeDark,
+    accentColorLight: BREATH_STAGE_META.inhale.strokeLight
   },
   {
     key: 'holdIn',
-    label: '屏息',
+    label: BREATH_STAGE_META.holdIn.labelZh,
     enLabel: 'Hold In',
-    accentColor: '#0284c7' // Sky 600
+    accentColorDark: BREATH_STAGE_META.holdIn.strokeDark,
+    accentColorLight: BREATH_STAGE_META.holdIn.strokeLight
   },
   {
     key: 'exhale',
-    label: '呼气',
+    label: BREATH_STAGE_META.exhale.labelZh,
     enLabel: 'Exhale',
-    accentColor: '#60a5fa' // Blue 400
+    accentColorDark: BREATH_STAGE_META.exhale.strokeDark,
+    accentColorLight: BREATH_STAGE_META.exhale.strokeLight
   },
   {
     key: 'holdOut',
-    label: '静息',
+    label: BREATH_STAGE_META.holdOut.labelZh,
     enLabel: 'Hold Out',
-    accentColor: '#94a3b8' // Slate 400
+    accentColorDark: BREATH_STAGE_META.holdOut.strokeDark,
+    accentColorLight: BREATH_STAGE_META.holdOut.strokeLight
   }
 ];
 
@@ -551,12 +557,16 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
   const liveVal = evaluateSingleStageCurve(currentStageCurve, stageProgress);
   const playheadY = toSvgY(liveVal);
 
-  const activeMeta = STAGES.find(s => s.key === activeStage) ?? STAGES[0];
-  const selectedPreset = presets.find(p => p.id === selectedPresetId);
-  const isUserPreset = selectedPreset?.category === 'user' || selectedPresetId.startsWith('user-curve-');
-
   const themeContext = useContext(ThemeContext);
   const isDark = propIsDark !== undefined ? propIsDark : (themeContext ? themeContext.isDark : true);
+
+  const activeMetaBase = STAGES.find(s => s.key === activeStage) ?? STAGES[0];
+  const activeMeta = {
+    ...activeMetaBase,
+    accentColor: isDark ? activeMetaBase.accentColorDark : activeMetaBase.accentColorLight
+  };
+  const selectedPreset = presets.find(p => p.id === selectedPresetId);
+  const isUserPreset = selectedPreset?.category === 'user' || selectedPresetId.startsWith('user-curve-');
 
   if (!isOpen) return null;
 
@@ -564,34 +574,43 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
     <div
       ref={dialogRef}
       tabIndex={-1}
-      className="fixed inset-0 z-[120] flex items-center justify-center p-3 bg-black/80 backdrop-blur-md select-none overflow-y-auto"
+      onClick={onClose}
+      className="synhale-deck-scope fixed inset-0 z-[120] flex items-center justify-center p-3 bg-black/75 backdrop-blur-md select-none overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Stage Envelope Studio Workspace"
     >
-      <div className={`relative w-full max-w-4xl rounded-2xl border p-5 shadow-2xl flex flex-col gap-4 my-auto transition-colors ${
-        isDark
-          ? 'border-neutral-800 bg-[#09090b] text-slate-100'
-          : 'border-neutral-200 bg-white text-neutral-900 shadow-2xl'
-      }`}>
+      <div
+        onClick={e => e.stopPropagation()}
+        className={`relative w-full max-w-4xl rounded-2xl border p-5 shadow-2xl flex flex-col gap-4 my-auto transition-colors ${
+          isDark
+            ? 'border-neutral-800 bg-neutral-950 text-slate-100'
+            : 'border-neutral-200 bg-white text-neutral-900 shadow-2xl'
+        }`}
+      >
         {/* Top Header Bar */}
-        <div className={`flex items-center justify-between border-b pb-3 ${
+        <div className={`flex items-center justify-between border-b pb-3.5 ${
           isDark ? 'border-neutral-800' : 'border-neutral-200'
         }`}>
           <div className="flex items-center gap-3">
             <div className={`p-2 rounded-lg border ${
               isDark
-                ? 'bg-sky-500/10 border-sky-500/30 text-sky-400'
+                ? 'bg-sky-500/10 border-sky-500/20 text-sky-400'
                 : 'bg-sky-50 border-sky-200 text-sky-600'
             }`}>
-              <Sliders size={18} strokeWidth={1.5} />
+              <Sliders size={16} strokeWidth={1.8} />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className={`text-sm font-semibold tracking-wider uppercase font-mono ${
+                <h2 className={`text-sm font-semibold tracking-wide font-sans flex items-baseline gap-1.5 ${
                   isDark ? 'text-slate-100' : 'text-neutral-900'
                 }`}>
-                  STAGE ENVELOPE STUDIO
+                  <span>阶段包络 ·</span>
+                  <span className={`text-[10px] font-mono uppercase tracking-wider ${
+                    isDark ? 'text-slate-400' : 'text-neutral-500'
+                  }`}>
+                    STAGE ENVELOPE STUDIO
+                  </span>
                 </h2>
                 <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
                   isDark
@@ -601,10 +620,10 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                   4-STAGE MSEG
                 </span>
               </div>
-              <span className={`text-xs ${
+              <span className={`text-[11px] font-mono ${
                 isDark ? 'text-slate-400' : 'text-neutral-500'
               }`}>
-                目标联动: {targetLabel}
+                MOD · {targetLabel}
               </span>
             </div>
           </div>
@@ -614,13 +633,14 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close Studio"
-              className={`transition-colors p-1.5 rounded-lg border border-transparent ${
+              title="关闭"
+              className={`w-7 h-7 flex items-center justify-center transition-colors rounded-md border border-transparent ${
                 isDark
                   ? 'text-slate-400 hover:text-slate-100 hover:border-neutral-800 hover:bg-neutral-900'
                   : 'text-neutral-500 hover:text-neutral-900 hover:border-neutral-200 hover:bg-neutral-100'
               }`}
             >
-              <X size={18} strokeWidth={1.5} />
+              <X size={15} strokeWidth={1.8} />
             </button>
           </div>
         </div>
@@ -633,10 +653,10 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
         }`}>
           {/* Preset Management */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className={`text-xs font-mono uppercase font-medium ${
+            <span className={`text-[10px] font-mono uppercase font-medium tracking-wider ${
               isDark ? 'text-slate-400' : 'text-neutral-500'
             }`}>
-              包络预设
+              预设 · PRESET
             </span>
 
             {/* Hidden native select for full test automation & a11y compatibility */}
@@ -647,7 +667,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
               onChange={e => handleSelectPreset(e.target.value)}
               className="sr-only"
             >
-              <option value="">-- 选择曲线预设 --</option>
+              <option value="">选择预设</option>
               <optgroup label="出厂预设 · Factory">
                 {presets
                   .filter(p => p.category === 'factory')
@@ -676,19 +696,19 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                 type="button"
                 onClick={() => setIsDropdownOpen(prev => !prev)}
                 aria-expanded={isDropdownOpen}
-                className={`h-7 px-3 text-xs font-mono rounded-lg flex items-center justify-between gap-2 border transition-all ${
+                className={`h-7 px-3 text-xs font-mono rounded-md flex items-center justify-between gap-2 border transition-all ${
                   isDark
                     ? 'bg-neutral-950/90 border-neutral-700/80 text-slate-200 hover:border-sky-500/50 hover:bg-neutral-900'
                     : 'bg-white border-neutral-300 text-neutral-800 hover:border-sky-400 shadow-xs'
                 }`}
               >
                 <span className="truncate max-w-[140px]">
-                  {selectedPreset ? selectedPreset.name : '-- 选择曲线预设 --'}
+                  {selectedPreset ? selectedPreset.name : '选择预设'}
                 </span>
                 <ChevronDown
                   size={13}
-                  className={`transition-transform duration-200 shrink-0 text-slate-400 ${
-                    isDropdownOpen ? 'rotate-180 text-sky-400' : ''
+                  className={`transition-transform duration-200 shrink-0 ${
+                    isDropdownOpen ? 'rotate-180 text-sky-400' : (isDark ? 'text-slate-400' : 'text-neutral-500')
                   }`}
                 />
               </button>
@@ -706,7 +726,9 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                     if (items.length === 0) return null;
                     return (
                       <React.Fragment key={cat}>
-                        <div className={`px-2 py-1 ${cat === 'user' ? 'mt-1 border-t' : ''} text-[10px] font-mono tracking-wider text-slate-400 font-semibold border-b border-neutral-800/40 uppercase`}>
+                        <div className={`px-2 py-1 ${cat === 'user' ? 'mt-1 border-t' : ''} text-[10px] font-mono tracking-wider font-semibold border-b uppercase ${
+                          isDark ? 'text-slate-400 border-neutral-800/60' : 'text-neutral-500 border-neutral-200'
+                        }`}>
                           {cat === 'factory' ? '出厂预设 · Factory' : '用户预设 · User'}
                         </div>
                         {items.map(p => {
@@ -719,7 +741,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                                 handleSelectPreset(p.id);
                                 setIsDropdownOpen(false);
                               }}
-                              className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-mono flex items-center justify-between transition-colors ${
+                              className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs font-mono flex items-center justify-between transition-colors ${
                                 isItemActive
                                   ? isDark
                                     ? 'bg-sky-500/20 text-sky-300 font-medium'
@@ -752,7 +774,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                       onChange={e => setRenameValue(e.target.value)}
                       placeholder="新名称..."
                       data-escape-intercept="true"
-                      className={`h-7 px-2 text-xs w-28 rounded-lg focus:outline-none focus:border-sky-500 ${
+                      className={`h-7 px-2 text-xs w-28 rounded-md focus:outline-none focus:border-sky-500 ${
                         isDark
                           ? 'bg-neutral-950 border border-neutral-700 text-slate-100'
                           : 'bg-white border border-neutral-300 text-neutral-800'
@@ -770,20 +792,24 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                     <button
                       type="button"
                       onClick={handleConfirmRename}
-                      className="h-7 px-2 text-xs font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 rounded-lg hover:bg-emerald-500/30 flex items-center gap-1"
+                      aria-label="确认"
                       title="确认重命名"
+                      className="w-7 h-7 bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 rounded-md hover:bg-emerald-500/30 flex items-center justify-center"
                     >
-                      <Check size={12} strokeWidth={2} />
-                      <span>确认</span>
+                      <Check size={13} strokeWidth={2} />
                     </button>
                     <button
                       type="button"
                       onClick={() => setIsRenaming(false)}
-                      className={`h-7 px-1.5 text-xs ${
-                        isDark ? 'text-slate-400 hover:text-slate-200' : 'text-neutral-500 hover:text-neutral-800'
+                      aria-label="取消"
+                      title="取消"
+                      className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
+                        isDark
+                          ? 'border-neutral-800 text-slate-400 hover:text-slate-200 hover:bg-neutral-900'
+                          : 'border-neutral-300 text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100'
                       }`}
                     >
-                      取消
+                      <X size={13} strokeWidth={1.8} />
                     </button>
                   </div>
                 ) : (
@@ -791,61 +817,70 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                     <button
                       type="button"
                       onClick={handleUpdateCurrentPreset}
-                      className={`h-7 px-2 text-xs font-mono rounded-lg transition-colors flex items-center gap-1 border ${
+                      aria-label="覆盖保存"
+                      title="覆盖保存当前修改至此预设"
+                      className={`w-7 h-7 rounded-md transition-colors flex items-center justify-center border ${
                         isDark
                           ? 'bg-neutral-800 hover:bg-neutral-700 text-sky-300 border-sky-500/30'
                           : 'bg-white hover:bg-neutral-100 text-sky-700 border-sky-300 shadow-xs'
                       }`}
-                      title="覆盖保存当前修改至此预设"
                     >
-                      <Save size={11} strokeWidth={1.5} />
-                      <span>覆盖保存</span>
+                      <Save size={13} strokeWidth={1.7} />
                     </button>
                     <button
                       type="button"
                       onClick={handleStartRename}
-                      className={`h-7 px-2 text-xs font-mono rounded-lg transition-colors flex items-center gap-1 border ${
+                      aria-label="重命名"
+                      title="重命名当前预设"
+                      className={`w-7 h-7 rounded-md transition-colors flex items-center justify-center border ${
                         isDark
                           ? 'bg-neutral-800 hover:bg-neutral-700 text-slate-300 border-neutral-700'
                           : 'bg-white hover:bg-neutral-100 text-neutral-700 border-neutral-300 shadow-xs'
                       }`}
-                      title="重命名当前预设"
                     >
-                      <Edit2 size={11} strokeWidth={1.5} />
-                      <span>重命名</span>
+                      <Edit2 size={13} strokeWidth={1.7} />
                     </button>
                   </>
                 )}
 
                 {showDeleteConfirm ? (
-                  <div className="flex items-center gap-1 bg-rose-950/40 p-0.5 rounded-lg border border-rose-900/50">
-                    <span className="text-[10px] text-rose-300 px-1 font-mono">确认删除?</span>
+                  <div className={`flex items-center gap-1 p-0.5 rounded-md border ${
+                    isDark ? 'bg-rose-950/40 border-rose-900/50' : 'bg-rose-50 border-rose-200'
+                  }`}>
                     <button
                       type="button"
                       onClick={handleDeletePreset}
-                      className="h-6 px-1.5 text-[10px] font-mono bg-rose-600 text-white rounded hover:bg-rose-500"
+                      aria-label="删除"
+                      title="确认删除"
+                      className="w-6 h-6 bg-rose-600 text-white rounded flex items-center justify-center hover:bg-rose-500"
                     >
-                      删除
+                      <Check size={12} strokeWidth={2.2} />
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowDeleteConfirm(false)}
-                      className={`h-6 px-1.5 text-[10px] font-mono ${
+                      aria-label="取消"
+                      title="取消"
+                      className={`w-6 h-6 rounded flex items-center justify-center ${
                         isDark ? 'text-slate-400 hover:text-slate-200' : 'text-neutral-500 hover:text-neutral-800'
                       }`}
                     >
-                      取消
+                      <X size={12} strokeWidth={1.8} />
                     </button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setShowDeleteConfirm(true)}
-                    className="h-7 px-2 text-xs font-mono text-rose-400 hover:text-rose-300 border border-rose-900/40 bg-rose-950/20 rounded-lg hover:bg-rose-950/40 flex items-center gap-1 transition-colors"
+                    aria-label="删除"
                     title="删除当前预设"
+                    className={`w-7 h-7 border rounded-md flex items-center justify-center transition-colors ${
+                      isDark
+                        ? 'text-rose-400 hover:text-rose-300 border-rose-900/40 bg-rose-950/20 hover:bg-rose-950/40'
+                        : 'text-rose-600 hover:text-rose-700 border-rose-200 bg-rose-50 hover:bg-rose-100'
+                    }`}
                   >
-                    <Trash2 size={11} strokeWidth={1.5} />
-                    <span>删除</span>
+                    <Trash2 size={13} strokeWidth={1.7} />
                   </button>
                 )}
               </div>
@@ -860,7 +895,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                   onChange={e => setNewPresetName(e.target.value)}
                   placeholder="预设名称..."
                   data-escape-intercept="true"
-                  className={`h-7 px-2 text-xs w-28 rounded-lg focus:outline-none focus:border-sky-500 ${
+                  className={`h-7 px-2 text-xs w-28 rounded-md focus:outline-none focus:border-sky-500 ${
                     isDark
                       ? 'bg-neutral-950 border border-neutral-700 text-slate-100'
                       : 'bg-white border border-neutral-300 text-neutral-800'
@@ -878,14 +913,15 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveNewPreset}
-                  className={`h-7 px-2.5 text-xs font-mono rounded-lg flex items-center gap-1 border ${
+                  aria-label="保存"
+                  title="保存"
+                  className={`w-7 h-7 rounded-md flex items-center justify-center border ${
                     isDark
                       ? 'bg-sky-500/20 text-sky-300 border-sky-500/50 hover:bg-sky-500/30'
                       : 'bg-sky-100 text-sky-700 border-sky-300 hover:bg-sky-200'
                   }`}
                 >
-                  <Check size={12} strokeWidth={2} />
-                  <span>保存</span>
+                  <Check size={13} strokeWidth={2.2} />
                 </button>
                 <button
                   type="button"
@@ -893,32 +929,40 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                     setIsSavingNew(false);
                     setNewPresetName('');
                   }}
-                  className={`h-7 px-2 text-xs ${
-                    isDark ? 'text-slate-400 hover:text-slate-200' : 'text-neutral-500 hover:text-neutral-800'
+                  aria-label="取消"
+                  title="取消"
+                  className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
+                    isDark
+                      ? 'border-neutral-800 text-slate-400 hover:text-slate-200 hover:bg-neutral-900'
+                      : 'border-neutral-300 text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100'
                   }`}
                 >
-                  取消
+                  <X size={13} strokeWidth={1.8} />
                 </button>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={() => setIsSavingNew(true)}
-                className={`h-7 px-2.5 text-xs font-mono rounded-lg transition-colors flex items-center gap-1 border ${
+                aria-label="存为新预设"
+                title="存为新预设"
+                className={`w-7 h-7 rounded-md transition-colors flex items-center justify-center border ${
                   isDark
                     ? 'bg-neutral-800 hover:bg-neutral-700 text-slate-300 border-neutral-700'
                     : 'bg-white hover:bg-neutral-100 text-neutral-700 border-neutral-300 shadow-xs'
                 }`}
-                title="存为新预设"
               >
-                <Plus size={12} strokeWidth={1.5} />
-                <span>存为新预设</span>
+                <Plus size={13} strokeWidth={2} />
               </button>
             )}
 
             {/* Live Action Notice */}
             {actionNotice && (
-              <span role="status" className="text-[11px] font-mono text-sky-400 bg-sky-950/60 border border-sky-800/60 px-2 py-0.5 rounded-md">
+              <span role="status" className={`text-[11px] font-mono px-2 py-0.5 rounded-md border ${
+                isDark
+                  ? 'text-sky-400 bg-sky-950/60 border-sky-800/60'
+                  : 'text-sky-700 bg-sky-50 border-sky-200'
+              }`}>
                 {actionNotice}
               </span>
             )}
@@ -930,25 +974,29 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
             <button
               type="button"
               onClick={handleResetStage}
+              aria-label="重置本阶段"
               title="重置当前阶段为斜坡基线"
-              className={`h-7 px-2.5 text-xs font-mono rounded-lg flex items-center gap-1 transition-colors border ${
+              className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors border ${
                 isDark
                   ? 'bg-neutral-950 text-slate-300 hover:text-slate-100 border-neutral-800 hover:border-neutral-700'
                   : 'bg-white text-neutral-700 hover:text-neutral-900 border-neutral-300 hover:border-neutral-400 shadow-xs'
               }`}
             >
-              <RotateCcw size={11} strokeWidth={1.5} />
-              <span>重置本阶段</span>
+              <RotateCcw size={13} strokeWidth={1.7} />
             </button>
             {selectedPointId && (
               <button
                 type="button"
                 onClick={handleDeleteSelectedPoint}
+                aria-label="删除节点"
                 title="删除选中的控制节点"
-                className="h-7 px-2 text-xs font-mono text-rose-400 hover:text-rose-300 border border-rose-900/50 bg-rose-950/20 rounded-lg hover:bg-rose-950/40 flex items-center gap-1 transition-colors"
+                className={`w-7 h-7 border rounded-md flex items-center justify-center transition-colors ${
+                  isDark
+                    ? 'text-rose-400 hover:text-rose-300 border-rose-900/50 bg-rose-950/20 hover:bg-rose-950/40'
+                    : 'text-rose-600 hover:text-rose-700 border-rose-200 bg-rose-50 hover:bg-rose-100'
+                }`}
               >
-                <Trash2 size={11} strokeWidth={1.5} />
-                <span>删除节点</span>
+                <Trash2 size={13} strokeWidth={1.7} />
               </button>
             )}
           </div>
@@ -965,12 +1013,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
           <div className="flex items-center justify-between text-[11px] font-mono px-1">
             <span className="flex items-center gap-1.5 text-sky-400 font-semibold tracking-wider uppercase">
               <Layers size={13} strokeWidth={1.5} />
-              <span>全周期全景视窗 (4-Stage Panorama)</span>
-            </span>
-            <span className={`text-[10px] ${
-              isDark ? 'text-slate-500' : 'text-neutral-500'
-            }`}>
-              点击卡片切换微操阶段 · Click stage card to edit
+              <span>全周期全景视窗 · 4-STAGE PANORAMA</span>
             </span>
           </div>
 
@@ -981,6 +1024,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
               const isPlayingThis = currentStage === s.key;
               const stageCurve = curveData[s.key];
               const miniPath = generateStageSvgPath(stageCurve, 160, 48, 4, 24);
+              const stageAccent = isDark ? s.accentColorDark : s.accentColorLight;
 
               return (
                 <button
@@ -1007,7 +1051,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                     <div className="flex items-center gap-1.5">
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: s.accentColor }}
+                        style={{ backgroundColor: stageAccent }}
                       />
                       <span className={`text-xs font-mono font-medium truncate ${
                         isSelected
@@ -1025,13 +1069,13 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                     <svg viewBox="0 0 168 52" preserveAspectRatio="none" className="w-full h-full">
                       <path
                         d={`${miniPath} L 164 52 L 4 52 Z`}
-                        fill={s.accentColor}
+                        fill={stageAccent}
                         fillOpacity={0.12}
                       />
                       <path
                         d={miniPath}
                         fill="none"
-                        stroke={s.accentColor}
+                        stroke={stageAccent}
                         strokeWidth={1.6}
                       />
 
@@ -1047,7 +1091,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                               cx={dotX}
                               cy={dotY}
                               r={6}
-                              fill={s.accentColor}
+                              fill={stageAccent}
                               fillOpacity={0.25}
                               className="animate-ping"
                             />
@@ -1055,7 +1099,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                               cx={dotX}
                               cy={dotY}
                               r={3.8}
-                              fill={s.accentColor}
+                              fill={stageAccent}
                               fillOpacity={0.7}
                             />
                             <circle
@@ -1063,7 +1107,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                               cy={dotY}
                               r={2}
                               fill="#ffffff"
-                              stroke={s.accentColor}
+                              stroke={stageAccent}
                               strokeWidth={0.8}
                             />
                           </g>
@@ -1085,10 +1129,10 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
             ? 'border-neutral-800 bg-neutral-950/90'
             : 'border-neutral-200 bg-neutral-50/90'
         }`}>
-          {/* Stage Info Header Overlay */}
-          <div className="absolute top-4 left-5 z-10 flex items-center gap-2 pointer-events-none">
+          {/* Stage Info Header Strip (clear of SVG 100% tick) */}
+          <div className="mb-1.5 px-1 flex items-center gap-2 pointer-events-none">
             <span
-              className="w-2.5 h-2.5 rounded-full"
+              className="w-2.5 h-2.5 rounded-full shrink-0"
               style={{ backgroundColor: activeMeta.accentColor }}
             />
             <span className={`text-xs font-mono font-semibold uppercase tracking-wider ${
@@ -1140,7 +1184,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                       y1={y}
                       x2={SVG_W - PAD_X}
                       y2={y}
-                      stroke="#262626"
+                      stroke={isDark ? '#262626' : '#e2e8f0'}
                       strokeWidth={1}
                       strokeDasharray={v === 0 || v === 1 ? 'none' : '3,3'}
                     />
@@ -1150,7 +1194,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                       textAnchor="end"
                       fontSize="9"
                       fontFamily="monospace"
-                      fill="#737373"
+                      fill={isDark ? '#737373' : '#64748b'}
                     >
                       {Math.round(v * 100)}%
                     </text>
@@ -1168,7 +1212,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                       y1={PAD_Y}
                       x2={x}
                       y2={SVG_H - PAD_Y}
-                      stroke="#262626"
+                      stroke={isDark ? '#262626' : '#e2e8f0'}
                       strokeWidth={1}
                       strokeDasharray={t === 0 || t === 1 ? 'none' : '3,3'}
                     />
@@ -1178,7 +1222,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                       textAnchor="middle"
                       fontSize="9"
                       fontFamily="monospace"
-                      fill="#737373"
+                      fill={isDark ? '#737373' : '#64748b'}
                     >
                       {Math.round(t * 100)}%
                     </text>
@@ -1359,8 +1403,8 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                     width={140}
                     height={20}
                     rx={4}
-                    fill="#0a0a0a"
-                    stroke="#404040"
+                    fill={isDark ? '#0a0a0a' : '#ffffff'}
+                    stroke={isDark ? '#404040' : '#d4d4d4'}
                     strokeWidth={1}
                   />
                   <text
@@ -1369,7 +1413,7 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
                     textAnchor="middle"
                     fontSize="9.5"
                     fontFamily="monospace"
-                    fill="#f5f5f5"
+                    fill={isDark ? '#f5f5f5' : '#171717'}
                   >
                     {dragTooltip.text}
                   </text>
@@ -1380,37 +1424,31 @@ export const StageEnvelopeStudio: React.FC<StageEnvelopeStudioProps> = ({
         </div>
 
         {/* Bottom Status & Close Bar */}
-        <div className={`flex flex-wrap items-center justify-between gap-2 border-t pt-3 ${
+        <div className={`flex items-center justify-between gap-2 border-t pt-3 ${
           isDark ? 'border-neutral-800' : 'border-neutral-200'
         }`}>
-          <div className={`flex items-center gap-2 text-xs font-mono px-2.5 py-1 rounded-md border ${
+          <div className={`flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider px-2.5 py-1 rounded-md border ${
             isDark
               ? 'bg-emerald-950/30 border-emerald-900/40 text-emerald-400'
               : 'bg-emerald-50 border-emerald-200 text-emerald-700'
           }`}>
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-            <span>实时声学调制已连接 · Modulation Active</span>
+            <span>LIVE MOD</span>
           </div>
 
-          <div className={`hidden sm:block text-[11px] font-mono ${
-            isDark ? 'text-slate-500' : 'text-neutral-500'
-          }`}>
-            双击新增节点 · 垂直拖动手柄调节曲率 · Delete键删除节点
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSaveAndClose}
-              className={`px-5 py-1.5 text-xs rounded-lg transition-all font-sans flex items-center gap-1.5 ${
-                isDark
-                  ? 'bg-sky-500 hover:bg-sky-400 text-neutral-950 font-semibold shadow-[0_0_12px_rgba(56,189,248,0.25)]'
-                  : 'bg-sky-600 hover:bg-sky-700 text-white font-medium shadow-sm border border-sky-600'
-              }`}
-            >
-              <span>保存生效 · Save & Apply</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleSaveAndClose}
+            aria-label="保存生效 · Save & Apply"
+            title="保存并生效"
+            className={`h-8 w-10 rounded-md transition-all flex items-center justify-center ${
+              isDark
+                ? 'bg-sky-500 hover:bg-sky-400 text-neutral-950 shadow-[0_0_12px_rgba(56,189,248,0.25)]'
+                : 'bg-sky-600 hover:bg-sky-700 text-white shadow-sm border border-sky-600'
+            }`}
+          >
+            <Check size={16} strokeWidth={2.2} />
+          </button>
         </div>
       </div>
     </div>,

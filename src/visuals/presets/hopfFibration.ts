@@ -64,29 +64,10 @@ export function renderHopfFibration(
   const sinSigma = Math.min(0.95, r / R);
   const cosSigma = Math.sqrt(Math.max(0, 1.0 - sinSigma * sinSigma));
 
-  // Continuous monotonic forward stage rotational progression
-  // Exactly completes 2*PI across the 4 stages with C1 smoothstep transitions (zero jumps across cycle restarts)
-  const p = Math.max(0, Math.min(1, params.stageProgress));
-  const smoothP = p * p * (3 - 2 * p);
-  let stageRotation = 0;
-  switch (params.stage) {
-    case 'inhale':
-      stageRotation = 2.80 * smoothP;
-      break;
-    case 'holdIn':
-      stageRotation = 2.80 + 0.34 * smoothP + 0.015 * Math.sin(p * Math.PI) * Math.sin(safeTime * 2.0);
-      break;
-    case 'exhale':
-      stageRotation = 3.14 + 2.80 * smoothP;
-      break;
-    case 'holdOut':
-      stageRotation = 5.94 + (Math.PI * 2 - 5.94) * smoothP;
-      break;
-  }
-
-  // Continuous toroidal vortex flow phase & precession
-  const flowPhase = safeTime * 0.28 + stageRotation;
-  const precession = safeTime * 0.12 + stageRotation;
+  // Continuous toroidal vortex flow phase & precession driven by time-dilated safeTime
+  // (Zero snaps across zero-hold stage skips and cycle restarts)
+  const flowPhase = safeTime * 0.62;
+  const precession = safeTime * 0.38;
 
   // 3D Oblique viewing angle
   const pitch = 0.58 + 0.08 * Math.sin(safeTime * 0.25);
@@ -190,7 +171,7 @@ export function renderHopfFibration(
     const qNz = cosSigma;
 
     // Fast circulation around the circle
-    const qTheta = safeTime * 0.85 + (q * Math.PI * 2) / QUANTA_COUNT + stageRotation * 3.0;
+    const qTheta = safeTime * 1.65 + (q * Math.PI * 2) / QUANTA_COUNT;
     const qCosT = Math.cos(qTheta);
     const qSinT = Math.sin(qTheta);
 

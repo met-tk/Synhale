@@ -58,26 +58,6 @@ export function renderSpacetimeWarp(
   const outerR = minDim * (0.170 + 0.125 * motion.macro);
   const coreR = outerR * (0.14 + 0.04 * motion.aperture);
 
-  // Continuous monotonic forward stage rotational progression
-  // Exactly completes 2*PI across the 4 stages with C1 smoothstep transitions (zero jumps across cycle restarts)
-  const p = Math.max(0, Math.min(1, params.stageProgress));
-  const smoothP = p * p * (3 - 2 * p);
-  let stageRotation = 0;
-  switch (params.stage) {
-    case 'inhale':
-      stageRotation = 2.80 * smoothP;
-      break;
-    case 'holdIn':
-      stageRotation = 2.80 + 0.34 * smoothP + 0.015 * Math.sin(p * Math.PI) * Math.sin(safeTime * 2.0);
-      break;
-    case 'exhale':
-      stageRotation = 3.14 + 2.80 * smoothP;
-      break;
-    case 'holdOut':
-      stageRotation = 5.94 + (Math.PI * 2 - 5.94) * smoothP;
-      break;
-  }
-
   // 3D Oblique viewing perspective: inclination angle around X-axis
   const pitch = 0.62 + 0.06 * Math.sin(safeTime * 0.30); // ~35.5 to 38.9 degrees tilt
   const cosPitch = Math.cos(pitch);
@@ -85,10 +65,10 @@ export function renderSpacetimeWarp(
 
   // Dynamic gravitational well depth (deepens dramatically with breath tension)
   const wellDepth = outerR * (0.75 + 0.35 * motion.tension);
-  const globalSpin = safeTime * 0.18 + stageRotation;
+  const globalSpin = safeTime * 0.48;
 
   // Gravitational wave ripple parameters
-  const gwPhase = safeTime * 2.2 - stageRotation;
+  const gwPhase = safeTime * 1.90;
   const gwAmp = outerR * 0.05 * motion.aperture;
 
   // =========================================================================

@@ -1211,7 +1211,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
           </div>
 
           {/* Breath Macro Oscilloscope Timeline Curve - Bound to Master Stage Envelope */}
-          <div className="w-64 max-w-full">
+          <div className="w-72 max-w-full">
             <BreathMacroTimelineScope
               value={breathMacro}
               breathStage={breathStage}
@@ -1219,7 +1219,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               isPlaying={isPlaying}
               curveData={modulationRoutes['master-fader']?.curveData}
               stageMultipliers={modulationRoutes['master-fader']?.stageMultipliers}
-              label="MASTER STAGE ENVELOPE"
+              label="STAGE ENV"
               isDark={isDark}
               onClick={openMasterStageStudio}
             />
@@ -1492,34 +1492,35 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 <button
                   type="button"
                   data-testid="add-module-laneA-button"
+                  aria-label="新增模块"
+                  title="新增模块"
                   onClick={() => setAddModuleLane(addModuleLane === 'laneA' ? null : 'laneA')}
-                  className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[9px] font-mono tracking-wider transition-colors ${
+                  className={`flex items-center justify-center w-6 h-6 rounded-md border transition-colors ${
                     addModuleLane === 'laneA'
-                      ? (isDark ? 'bg-sky-500/20 text-sky-300 border-sky-400 font-semibold' : 'bg-sky-50 text-sky-700 border-sky-400 font-semibold')
+                      ? (isDark ? 'bg-sky-500/20 text-sky-300 border-sky-400' : 'bg-sky-50 text-sky-700 border-sky-400')
                       : (isDark ? 'border-sky-500/30 text-sky-400 hover:bg-sky-950/40' : 'border-sky-300 text-sky-600 hover:bg-sky-50')
                   }`}
                 >
-                  <Plus size={10} strokeWidth={2} />
-                  <span>新增模块</span>
+                  <Plus size={12} strokeWidth={2.2} />
                 </button>
-                
               </div>
             </div>
 
             {addModuleLane === 'laneA' && renderAddModuleModal('laneA')}
 
             {activeLaneAOrder.length === 0 ? (
-              <div className={`p-4 rounded-lg border border-dashed text-center text-xs font-mono flex flex-col items-center gap-2 ${isDark ? 'border-neutral-800 text-slate-500' : 'border-neutral-300 text-neutral-400'}`}>
-                <span>LANE A 空 · 可迁移或新增</span>
+              <div className={`p-4 rounded-lg border border-dashed text-center text-[10px] font-mono uppercase tracking-wider flex flex-col items-center gap-2 ${isDark ? 'border-neutral-800 text-slate-500' : 'border-neutral-300 text-neutral-400'}`}>
+                <span>LANE A · EMPTY</span>
                 <button
                   type="button"
+                  aria-label="新增模块"
+                  title="新增模块"
                   onClick={() => setAddModuleLane('laneA')}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[10px] font-mono transition-colors ${
+                  className={`flex items-center justify-center w-7 h-7 rounded-md border transition-colors ${
                     isDark ? 'border-sky-500/30 bg-sky-950/30 text-sky-400 hover:bg-sky-900/40' : 'border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100'
                   }`}
                 >
-                  <Plus size={11} strokeWidth={2} />
-                  <span>新增模块</span>
+                  <Plus size={12} strokeWidth={2.2} />
                 </button>
               </div>
             ) : (
@@ -1546,13 +1547,9 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                   <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-sky-400">
                     BUS A MASTER
                   </span>
-                  <span className="text-[9px] font-mono text-slate-400">
-                    主推子
-                  </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  
-                  <span className="text-[9px] font-mono font-bold text-sky-400">
+                  <span className="text-[9px] font-mono font-bold tabular-nums text-sky-400">
                     {Math.round((effects.busLevelA ?? 1.0) * 100)}%
                   </span>
                 </div>
@@ -1596,34 +1593,35 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                 <button
                   type="button"
                   data-testid="add-module-laneB-button"
+                  aria-label="新增模块"
+                  title="新增模块"
                   onClick={() => setAddModuleLane(addModuleLane === 'laneB' ? null : 'laneB')}
-                  className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[9px] font-mono tracking-wider transition-colors ${
+                  className={`flex items-center justify-center w-6 h-6 rounded-md border transition-colors ${
                     addModuleLane === 'laneB'
-                      ? (isDark ? 'bg-teal-500/20 text-teal-300 border-teal-400 font-semibold' : 'bg-teal-50 text-teal-700 border-teal-400 font-semibold')
+                      ? (isDark ? 'bg-teal-500/20 text-teal-300 border-teal-400' : 'bg-teal-50 text-teal-700 border-teal-400')
                       : (isDark ? 'border-teal-500/30 text-teal-400 hover:bg-teal-950/40' : 'border-teal-300 text-teal-600 hover:bg-teal-50')
                   }`}
                 >
-                  <Plus size={10} strokeWidth={2} />
-                  <span>新增模块</span>
+                  <Plus size={12} strokeWidth={2.2} />
                 </button>
-                
               </div>
             </div>
 
             {addModuleLane === 'laneB' && renderAddModuleModal('laneB')}
 
             {activeLaneBOrder.length === 0 ? (
-              <div className={`p-4 rounded-lg border border-dashed text-center text-xs font-mono flex flex-col items-center gap-2 ${isDark ? 'border-neutral-800 text-slate-500' : 'border-neutral-300 text-neutral-400'}`}>
-                <span>LANE B 空 · 可迁移或新增</span>
+              <div className={`p-4 rounded-lg border border-dashed text-center text-[10px] font-mono uppercase tracking-wider flex flex-col items-center gap-2 ${isDark ? 'border-neutral-800 text-slate-500' : 'border-neutral-300 text-neutral-400'}`}>
+                <span>LANE B · EMPTY</span>
                 <button
                   type="button"
+                  aria-label="新增模块"
+                  title="新增模块"
                   onClick={() => setAddModuleLane('laneB')}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[10px] font-mono transition-colors ${
+                  className={`flex items-center justify-center w-7 h-7 rounded-md border transition-colors ${
                     isDark ? 'border-teal-500/30 bg-teal-950/30 text-teal-400 hover:bg-teal-900/40' : 'border-teal-300 bg-teal-50 text-teal-700 hover:bg-teal-100'
                   }`}
                 >
-                  <Plus size={11} strokeWidth={2} />
-                  <span>新增模块</span>
+                  <Plus size={12} strokeWidth={2.2} />
                 </button>
               </div>
             ) : (
@@ -1650,13 +1648,9 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                   <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-teal-400">
                     BUS B MASTER
                   </span>
-                  <span className="text-[9px] font-mono text-slate-400">
-                    主推子
-                  </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  
-                  <span className="text-[9px] font-mono font-bold text-teal-400">
+                  <span className="text-[9px] font-mono font-bold tabular-nums text-teal-400">
                     {Math.round((effects.busLevelB ?? 1.0) * 100)}%
                   </span>
                 </div>
@@ -1735,6 +1729,7 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
           setActiveWavetableDrawerSource(null);
         }}
         title="选择波表"
+        subTitle="WAVETABLE"
         items={wavetableDrawerItems}
         selectedId={String(
           (activeWavetableDrawerSource && activeWavetableDrawerSource !== 'oscA'

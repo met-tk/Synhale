@@ -46,6 +46,7 @@ export interface VisualRenderParams {
   preset: VisualPresetId;
   oscAActivity: number;    // 0..1
   oscBActivity: number;    // 0..1
+  isPlaying?: boolean;
   showMaxBoundary?: boolean;
   hideBoundaryGuide?: boolean;
   organicMotion?: OrganicMotionMetrics;

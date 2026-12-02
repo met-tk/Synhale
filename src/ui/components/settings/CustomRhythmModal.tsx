@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Wind, X, Plus, Minus, RotateCcw, Activity, Clock, Check } from 'lucide-react';
 import { UserRhythmConfig, saveUserRhythm } from '../../../breath/storage';
 import { useModalDialog } from '../../hooks/useModalDialog';
+import { BREATH_STAGE_META } from '../../theme';
 
 export interface CustomRhythmModalProps {
   isOpen: boolean;
@@ -154,7 +155,7 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+      className="synhale-deck-scope fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
       onClick={onClose}
     >
       <div
@@ -171,42 +172,48 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className={`flex items-center justify-between border-b pb-3 mb-4 ${
+        <div className={`flex items-center justify-between border-b pb-3.5 mb-4 ${
           isDark ? 'border-neutral-800/80' : 'border-neutral-200'
         }`}>
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-sky-500/10 text-sky-400 border border-sky-500/20">
+            <div className={`p-1.5 rounded-lg border ${
+              isDark
+                ? 'bg-sky-500/10 text-sky-400 border-sky-500/20'
+                : 'bg-sky-50 text-sky-600 border-sky-200'
+            }`}>
               <Wind size={16} strokeWidth={1.8} />
             </div>
-            <div>
-              <h2 className="text-sm font-semibold tracking-wide">
-                {initialRhythm ? '编辑节律' : '新增节律'}
-              </h2>
-              <p className={`text-[11px] font-mono ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
-                CUSTOM RESPIRATION PATTERN
-              </p>
-            </div>
+            <h2 className="text-sm font-semibold tracking-wide flex items-baseline gap-2">
+              <span>{initialRhythm ? '编辑节律' : '新增节律'}</span>
+              <span className={`text-[10px] font-mono uppercase tracking-wider ${
+                isDark ? 'text-slate-400' : 'text-neutral-500'
+              }`}>
+                · RHYTHM
+              </span>
+            </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className={`p-1.5 rounded-lg transition-colors ${
-              isDark ? 'text-slate-400 hover:text-slate-100 hover:bg-neutral-900' : 'text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100'
+            title="关闭"
+            className={`w-7 h-7 flex items-center justify-center rounded-md border border-transparent transition-colors ${
+              isDark
+                ? 'text-slate-400 hover:text-slate-100 hover:border-neutral-800 hover:bg-neutral-900'
+                : 'text-neutral-500 hover:text-neutral-900 hover:border-neutral-200 hover:bg-neutral-100'
             }`}
           >
-            <X size={16} strokeWidth={1.8} />
+            <X size={15} strokeWidth={1.8} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Quick Baseline Template Pills */}
           <div>
-            <div className={`text-[10px] uppercase font-mono tracking-wider mb-1.5 flex items-center justify-between ${
+            <div className={`text-[10px] uppercase font-mono tracking-wider mb-1.5 ${
               isDark ? 'text-slate-400' : 'text-neutral-500'
             }`}>
-              <span>快速载入模板</span>
-              <span className="text-[10px] lowercase font-normal opacity-70">点击载入对应秒数</span>
+              预设模板 · Templates
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
               {TEMPLATES.map(tmpl => (
@@ -214,15 +221,15 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
                   key={tmpl.name}
                   type="button"
                   onClick={() => handleApplyTemplate(tmpl)}
-                  className={`py-1 px-1.5 rounded border text-[11px] font-mono text-center transition-all ${
+                  className={`py-1.5 px-1.5 rounded-md border text-[11px] font-mono text-center transition-all ${
                     isDark
                       ? 'border-neutral-800/80 bg-neutral-900/70 text-slate-300 hover:border-sky-500/40 hover:bg-sky-500/10 hover:text-sky-300'
                       : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700'
                   }`}
                   title={`${tmpl.name} (${tmpl.label})`}
                 >
-                  <span className="block truncate font-medium">{tmpl.name}</span>
-                  <span className="text-[9px] opacity-70">{tmpl.label}</span>
+                  <span className="block truncate font-medium font-sans">{tmpl.name}</span>
+                  <span className="text-[9px] tabular-nums opacity-70">{tmpl.label}</span>
                 </button>
               ))}
             </div>
@@ -233,7 +240,7 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
             <label htmlFor={nameId} className={`text-[10px] uppercase font-mono tracking-wider block mb-1.5 ${
               isDark ? 'text-slate-400' : 'text-neutral-600'
             }`}>
-              节律名称
+              节律名称 · Name
             </label>
             <input
               id={nameId}
@@ -256,8 +263,12 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
               isDark ? 'bg-neutral-900/60 border-neutral-800/90' : 'bg-neutral-50/80 border-neutral-200'
             }`}>
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-semibold text-sky-400">吸气</span>
-                <span className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Inhale</span>
+                <span className={`text-xs font-semibold ${isDark ? BREATH_STAGE_META.inhale.textDarkClass : BREATH_STAGE_META.inhale.textLightClass}`}>
+                  {BREATH_STAGE_META.inhale.labelZh}
+                </span>
+                <span className={`text-[9px] font-mono uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
+                  {BREATH_STAGE_META.inhale.labelEn}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-1 mt-1">
                 <button
@@ -265,21 +276,21 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
                   onClick={() => handleStep(setInhale, -0.5, 0.5, 30.0)}
                   aria-label="减少吸气时长"
                   disabled={inhale <= 0.5}
-                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors disabled:opacity-30 ${
+                  className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors disabled:opacity-30 ${
                     isDark ? 'border-neutral-700 bg-neutral-800 text-slate-200 hover:bg-neutral-700' : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
                   }`}
                 >
                   <Minus size={12} strokeWidth={2} />
                 </button>
-                <div className="flex-1 text-center font-mono text-sm font-semibold text-sky-300">
-                  {inhale.toFixed(1)}<span className="text-[10px] ml-0.5 font-normal text-slate-400">s</span>
+                <div className={`flex-1 text-center font-mono tabular-nums text-sm font-semibold ${isDark ? BREATH_STAGE_META.inhale.textDarkClass : BREATH_STAGE_META.inhale.textLightClass}`}>
+                  {inhale.toFixed(1)}<span className={`text-[10px] ml-0.5 font-normal ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>s</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleStep(setInhale, 0.5, 0.5, 30.0)}
                   aria-label="增加吸气时长"
                   disabled={inhale >= 30.0}
-                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors disabled:opacity-30 ${
+                  className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors disabled:opacity-30 ${
                     isDark ? 'border-neutral-700 bg-neutral-800 text-slate-200 hover:bg-neutral-700' : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
                   }`}
                 >
@@ -293,30 +304,34 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
               isDark ? 'bg-neutral-900/60 border-neutral-800/90' : 'bg-neutral-50/80 border-neutral-200'
             }`}>
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-semibold text-indigo-300">吸气屏息</span>
-                <span className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Hold</span>
+                <span className={`text-xs font-semibold ${isDark ? BREATH_STAGE_META.holdIn.textDarkClass : BREATH_STAGE_META.holdIn.textLightClass}`}>
+                  {BREATH_STAGE_META.holdIn.labelZh}
+                </span>
+                <span className={`text-[9px] font-mono uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
+                  {BREATH_STAGE_META.holdIn.labelEn}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-1 mt-1">
                 <button
                   type="button"
                   onClick={() => handleStep(setHoldIn, -0.5, 0.0, 30.0)}
-                  aria-label="减少吸气屏息时长"
+                  aria-label="减少屏息时长"
                   disabled={holdIn <= 0.0}
-                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors disabled:opacity-30 ${
+                  className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors disabled:opacity-30 ${
                     isDark ? 'border-neutral-700 bg-neutral-800 text-slate-200 hover:bg-neutral-700' : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
                   }`}
                 >
                   <Minus size={12} strokeWidth={2} />
                 </button>
-                <div className="flex-1 text-center font-mono text-sm font-semibold text-indigo-300">
-                  {holdIn.toFixed(1)}<span className="text-[10px] ml-0.5 font-normal text-slate-400">s</span>
+                <div className={`flex-1 text-center font-mono tabular-nums text-sm font-semibold ${isDark ? BREATH_STAGE_META.holdIn.textDarkClass : BREATH_STAGE_META.holdIn.textLightClass}`}>
+                  {holdIn.toFixed(1)}<span className={`text-[10px] ml-0.5 font-normal ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>s</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleStep(setHoldIn, 0.5, 0.0, 30.0)}
-                  aria-label="增加吸气屏息时长"
+                  aria-label="增加屏息时长"
                   disabled={holdIn >= 30.0}
-                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors disabled:opacity-30 ${
+                  className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors disabled:opacity-30 ${
                     isDark ? 'border-neutral-700 bg-neutral-800 text-slate-200 hover:bg-neutral-700' : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
                   }`}
                 >
@@ -330,8 +345,12 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
               isDark ? 'bg-neutral-900/60 border-neutral-800/90' : 'bg-neutral-50/80 border-neutral-200'
             }`}>
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-semibold text-teal-400">呼气</span>
-                <span className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Exhale</span>
+                <span className={`text-xs font-semibold ${isDark ? BREATH_STAGE_META.exhale.textDarkClass : BREATH_STAGE_META.exhale.textLightClass}`}>
+                  {BREATH_STAGE_META.exhale.labelZh}
+                </span>
+                <span className={`text-[9px] font-mono uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
+                  {BREATH_STAGE_META.exhale.labelEn}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-1 mt-1">
                 <button
@@ -339,21 +358,21 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
                   onClick={() => handleStep(setExhale, -0.5, 0.5, 30.0)}
                   aria-label="减少呼气时长"
                   disabled={exhale <= 0.5}
-                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors disabled:opacity-30 ${
+                  className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors disabled:opacity-30 ${
                     isDark ? 'border-neutral-700 bg-neutral-800 text-slate-200 hover:bg-neutral-700' : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
                   }`}
                 >
                   <Minus size={12} strokeWidth={2} />
                 </button>
-                <div className="flex-1 text-center font-mono text-sm font-semibold text-teal-300">
-                  {exhale.toFixed(1)}<span className="text-[10px] ml-0.5 font-normal text-slate-400">s</span>
+                <div className={`flex-1 text-center font-mono tabular-nums text-sm font-semibold ${isDark ? BREATH_STAGE_META.exhale.textDarkClass : BREATH_STAGE_META.exhale.textLightClass}`}>
+                  {exhale.toFixed(1)}<span className={`text-[10px] ml-0.5 font-normal ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>s</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleStep(setExhale, 0.5, 0.5, 30.0)}
                   aria-label="增加呼气时长"
                   disabled={exhale >= 30.0}
-                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors disabled:opacity-30 ${
+                  className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors disabled:opacity-30 ${
                     isDark ? 'border-neutral-700 bg-neutral-800 text-slate-200 hover:bg-neutral-700' : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
                   }`}
                 >
@@ -367,30 +386,34 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
               isDark ? 'bg-neutral-900/60 border-neutral-800/90' : 'bg-neutral-50/80 border-neutral-200'
             }`}>
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-semibold text-slate-300">呼气屏息</span>
-                <span className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Hold</span>
+                <span className={`text-xs font-semibold ${isDark ? BREATH_STAGE_META.holdOut.textDarkClass : BREATH_STAGE_META.holdOut.textLightClass}`}>
+                  {BREATH_STAGE_META.holdOut.labelZh}
+                </span>
+                <span className={`text-[9px] font-mono uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
+                  {BREATH_STAGE_META.holdOut.labelEn}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-1 mt-1">
                 <button
                   type="button"
                   onClick={() => handleStep(setHoldOut, -0.5, 0.0, 30.0)}
-                  aria-label="减少呼气屏息时长"
+                  aria-label="减少静息时长"
                   disabled={holdOut <= 0.0}
-                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors disabled:opacity-30 ${
+                  className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors disabled:opacity-30 ${
                     isDark ? 'border-neutral-700 bg-neutral-800 text-slate-200 hover:bg-neutral-700' : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
                   }`}
                 >
                   <Minus size={12} strokeWidth={2} />
                 </button>
-                <div className="flex-1 text-center font-mono text-sm font-semibold text-slate-300">
-                  {holdOut.toFixed(1)}<span className="text-[10px] ml-0.5 font-normal text-slate-400">s</span>
+                <div className={`flex-1 text-center font-mono tabular-nums text-sm font-semibold ${isDark ? BREATH_STAGE_META.holdOut.textDarkClass : BREATH_STAGE_META.holdOut.textLightClass}`}>
+                  {holdOut.toFixed(1)}<span className={`text-[10px] ml-0.5 font-normal ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>s</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleStep(setHoldOut, 0.5, 0.0, 30.0)}
-                  aria-label="增加呼气屏息时长"
+                  aria-label="增加静息时长"
                   disabled={holdOut >= 30.0}
-                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors disabled:opacity-30 ${
+                  className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors disabled:opacity-30 ${
                     isDark ? 'border-neutral-700 bg-neutral-800 text-slate-200 hover:bg-neutral-700' : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
                   }`}
                 >
@@ -408,27 +431,27 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
               <span className={`text-[10px] font-mono uppercase tracking-wider ${
                 isDark ? 'text-slate-400' : 'text-neutral-500'
               }`}>
-                周期预览
+                周期预览 · Preview
               </span>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono">
-                <span className="flex items-center gap-1 text-sky-400">
-                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono tabular-nums">
+                <span className={`flex items-center gap-1 ${isDark ? BREATH_STAGE_META.inhale.textDarkClass : BREATH_STAGE_META.inhale.textLightClass}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isDark ? 'bg-sky-400' : 'bg-sky-600'}`} />
                   吸 {inhale}s
                 </span>
                 {holdIn > 0 && (
-                  <span className="flex items-center gap-1 text-indigo-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-300" />
+                  <span className={`flex items-center gap-1 ${isDark ? BREATH_STAGE_META.holdIn.textDarkClass : BREATH_STAGE_META.holdIn.textLightClass}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${isDark ? 'bg-indigo-400' : 'bg-indigo-600'}`} />
                     屏 {holdIn}s
                   </span>
                 )}
-                <span className="flex items-center gap-1 text-teal-400">
-                  <span className="w-1.5 h-1.5 rounded-full bg-teal-400" />
+                <span className={`flex items-center gap-1 ${isDark ? BREATH_STAGE_META.exhale.textDarkClass : BREATH_STAGE_META.exhale.textLightClass}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isDark ? 'bg-teal-400' : 'bg-teal-600'}`} />
                   呼 {exhale}s
                 </span>
                 {holdOut > 0 && (
-                  <span className="flex items-center gap-1 text-slate-400">
-                    <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                    停 {holdOut}s
+                  <span className={`flex items-center gap-1 ${isDark ? BREATH_STAGE_META.holdOut.textDarkClass : BREATH_STAGE_META.holdOut.textLightClass}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${isDark ? 'bg-slate-400' : 'bg-slate-600'}`} />
+                    静 {holdOut}s
                   </span>
                 )}
               </div>
@@ -439,10 +462,10 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
               <svg viewBox={`0 0 ${curvePaths.W} ${curvePaths.H}`} className="w-full h-full overflow-visible">
                 <defs>
                   <linearGradient id="breathCurveStroke" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#38bdf8" />
-                    <stop offset="40%" stopColor="#22d3ee" />
-                    <stop offset="70%" stopColor="#2dd4bf" />
-                    <stop offset="100%" stopColor="#818cf8" />
+                    <stop offset="0%" stopColor={isDark ? BREATH_STAGE_META.inhale.strokeDark : BREATH_STAGE_META.inhale.strokeLight} />
+                    <stop offset="40%" stopColor={isDark ? BREATH_STAGE_META.holdIn.strokeDark : BREATH_STAGE_META.holdIn.strokeLight} />
+                    <stop offset="75%" stopColor={isDark ? BREATH_STAGE_META.exhale.strokeDark : BREATH_STAGE_META.exhale.strokeLight} />
+                    <stop offset="100%" stopColor={isDark ? BREATH_STAGE_META.holdOut.strokeDark : BREATH_STAGE_META.holdOut.strokeLight} />
                   </linearGradient>
                   <linearGradient id="breathCurveArea" x1="0%" y1="0%" x2="0%" y2="100%">
                     <stop offset="0%" stopColor="#0284c7" stopOpacity="0.25" />
@@ -455,9 +478,9 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
                 <line x1="0" y1={curvePaths.yTop} x2={curvePaths.W} y2={curvePaths.yTop} stroke={isDark ? "#262626" : "#e2e8f0"} strokeWidth="1" strokeDasharray="3,3" />
 
                 {/* Stage Division Vertical Dashed Lines */}
-                <line x1={curvePaths.x1} y1="0" x2={curvePaths.x1} y2={curvePaths.H} stroke={isDark ? "#38bdf8" : "#0284c7"} strokeWidth="0.8" strokeDasharray="2,2" strokeOpacity="0.35" />
-                <line x1={curvePaths.x2} y1="0" x2={curvePaths.x2} y2={curvePaths.H} stroke={isDark ? "#818cf8" : "#6366f1"} strokeWidth="0.8" strokeDasharray="2,2" strokeOpacity="0.35" />
-                <line x1={curvePaths.x3} y1="0" x2={curvePaths.x3} y2={curvePaths.H} stroke={isDark ? "#2dd4bf" : "#0d9488"} strokeWidth="0.8" strokeDasharray="2,2" strokeOpacity="0.35" />
+                <line x1={curvePaths.x1} y1="0" x2={curvePaths.x1} y2={curvePaths.H} stroke={isDark ? BREATH_STAGE_META.inhale.strokeDark : BREATH_STAGE_META.inhale.strokeLight} strokeWidth="0.8" strokeDasharray="2,2" strokeOpacity="0.35" />
+                <line x1={curvePaths.x2} y1="0" x2={curvePaths.x2} y2={curvePaths.H} stroke={isDark ? BREATH_STAGE_META.holdIn.strokeDark : BREATH_STAGE_META.holdIn.strokeLight} strokeWidth="0.8" strokeDasharray="2,2" strokeOpacity="0.35" />
+                <line x1={curvePaths.x3} y1="0" x2={curvePaths.x3} y2={curvePaths.H} stroke={isDark ? BREATH_STAGE_META.exhale.strokeDark : BREATH_STAGE_META.exhale.strokeLight} strokeWidth="0.8" strokeDasharray="2,2" strokeOpacity="0.35" />
 
                 {/* Filled Area */}
                 <path d={curvePaths.fillPath} fill="url(#breathCurveArea)" />
@@ -480,11 +503,11 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
             <div className={`p-2 rounded-lg border text-center font-mono ${
               isDark ? 'bg-neutral-900/40 border-neutral-800/60' : 'bg-neutral-50 border-neutral-200'
             }`}>
-              <div className="text-[10px] text-slate-400 flex items-center justify-center gap-1">
+              <div className={`text-[10px] flex items-center justify-center gap-1 ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
                 <Clock size={11} />
                 单圈周期
               </div>
-              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-0.5">
+              <div className={`text-xs sm:text-sm font-semibold tabular-nums mt-0.5 ${isDark ? 'text-slate-100' : 'text-neutral-900'}`}>
                 {totalDuration.toFixed(1)}s
               </div>
             </div>
@@ -492,23 +515,23 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
             <div className={`p-2 rounded-lg border text-center font-mono ${
               isDark ? 'bg-neutral-900/40 border-neutral-800/60' : 'bg-neutral-50 border-neutral-200'
             }`}>
-              <div className="text-[10px] text-slate-400 flex items-center justify-center gap-1">
+              <div className={`text-[10px] flex items-center justify-center gap-1 ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
                 <Activity size={11} />
                 呼吸频率
               </div>
-              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-0.5">
-                {breathsPerMinute} <span className="text-[10px] font-normal text-slate-400">bpm</span>
+              <div className={`text-xs sm:text-sm font-semibold tabular-nums mt-0.5 ${isDark ? 'text-slate-100' : 'text-neutral-900'}`}>
+                {breathsPerMinute} <span className={`text-[10px] font-normal ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>bpm</span>
               </div>
             </div>
 
             <div className={`p-2 rounded-lg border text-center font-mono ${
               isDark ? 'bg-neutral-900/40 border-neutral-800/60' : 'bg-neutral-50 border-neutral-200'
             }`}>
-              <div className="text-[10px] text-slate-400 flex items-center justify-center gap-1">
+              <div className={`text-[10px] flex items-center justify-center gap-1 ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
                 <RotateCcw size={11} />
                 吸呼比
               </div>
-              <div className="text-xs sm:text-sm font-semibold text-slate-200 mt-0.5">
+              <div className={`text-xs sm:text-sm font-semibold tabular-nums mt-0.5 ${isDark ? 'text-slate-100' : 'text-neutral-900'}`}>
                 1 : {(exhale / Math.max(0.1, inhale)).toFixed(1)}
               </div>
             </div>
@@ -516,26 +539,35 @@ export const CustomRhythmModal: React.FC<CustomRhythmModalProps> = ({
 
           {/* Footer Actions */}
           {saveError && <p role="alert" className="text-xs text-rose-500">{saveError}</p>}
-          <div className={`flex items-center justify-end gap-2.5 pt-3 border-t ${
+          <div className={`flex items-center justify-end gap-2 pt-3 border-t ${
             isDark ? 'border-neutral-800/80' : 'border-neutral-200'
           }`}>
             <button
               type="button"
               onClick={onClose}
-              className={`px-3.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+              aria-label="取消"
+              title="取消"
+              className={`h-8 w-9 rounded-md border flex items-center justify-center transition-colors ${
                 isDark
                   ? 'border-neutral-800 text-slate-400 hover:text-slate-200 hover:bg-neutral-900'
                   : 'border-neutral-300 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
               }`}
             >
-              取消
+              <X size={14} strokeWidth={1.8} />
+              <span className="sr-only">取消</span>
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-neutral-950 text-xs font-semibold shadow-md shadow-sky-500/20 flex items-center gap-1.5 transition-all"
+              aria-label="保存并应用"
+              title="保存并应用"
+              className={`h-8 w-10 rounded-md flex items-center justify-center transition-all ${
+                isDark
+                  ? 'bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-neutral-950 shadow-md shadow-sky-500/20'
+                  : 'bg-sky-600 hover:bg-sky-700 active:bg-sky-700 text-white shadow-sm'
+              }`}
             >
-              <Check size={14} strokeWidth={2.2} />
-              {initialRhythm ? '保存并应用' : '保存并应用'}
+              <Check size={15} strokeWidth={2.2} />
+              <span className="sr-only">保存并应用</span>
             </button>
           </div>
         </form>

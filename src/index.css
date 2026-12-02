@@ -30,7 +30,7 @@ body {
 
 /* Keep keyboard navigation visible across compact instrument controls. */
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid var(--acc-400, #38bdf8);
   outline-offset: 3px;
 }
 
@@ -103,17 +103,29 @@ input, textarea {
  * status colors (LED emerald/slate chips) and translucent variants at /60 and
  * below keep their identity — the latter blend naturally over tinted parents.
  */
+.synhale-deck-scope .bg-\[\#05070a\],
+.synhale-deck-scope .bg-\[\#06080d\],
 .synhale-deck-scope .bg-\[\#07080c\]\/90,
+.synhale-deck-scope .bg-\[\#07090e\],
+.synhale-deck-scope .bg-\[\#09090b\],
 .synhale-deck-scope .bg-\[\#090b10\],
 .synhale-deck-scope .bg-neutral-950,
 .synhale-deck-scope .bg-neutral-950\/95,
 .synhale-deck-scope .bg-neutral-950\/90,
-.synhale-deck-scope .bg-neutral-950\/80 {
+.synhale-deck-scope .bg-neutral-950\/80,
+.synhale-deck-scope .bg-neutral-950\/70,
+.synhale-deck-scope .bg-neutral-950\/60,
+.synhale-deck-scope .bg-neutral-950\/40 {
   background-color: var(--synhale-deck-recess);
 }
 
 .synhale-deck-scope .bg-neutral-900,
-.synhale-deck-scope .bg-neutral-900\/80 {
+.synhale-deck-scope .bg-neutral-900\/90,
+.synhale-deck-scope .bg-neutral-900\/80,
+.synhale-deck-scope .bg-neutral-900\/70,
+.synhale-deck-scope .bg-neutral-900\/60,
+.synhale-deck-scope .bg-neutral-900\/50,
+.synhale-deck-scope .bg-neutral-900\/40 {
   background-color: var(--synhale-deck-surface);
 }
 
@@ -129,11 +141,18 @@ input, textarea {
   background-color: var(--synhale-deck-card);
 }
 
-.synhale-deck-scope .bg-neutral-50 {
+.synhale-deck-scope .bg-neutral-50,
+.synhale-deck-scope .bg-neutral-50\/90,
+.synhale-deck-scope .bg-neutral-50\/80,
+.synhale-deck-scope .bg-slate-50,
+.synhale-deck-scope .bg-slate-50\/90,
+.synhale-deck-scope .bg-slate-50\/80 {
   background-color: var(--synhale-deck-soft);
 }
 
-.synhale-deck-scope .bg-neutral-100 {
+.synhale-deck-scope .bg-neutral-100,
+.synhale-deck-scope .bg-slate-100,
+.synhale-deck-scope .bg-slate-100\/90 {
   background-color: var(--synhale-deck-tint);
 }
 
@@ -147,6 +166,14 @@ input, textarea {
 }
 .synhale-deck-scope .bg-sky-500 {
   background-color: var(--acc-500);
+}
+.synhale-deck-scope .bg-sky-500\/10,
+.synhale-deck-scope .hover\:bg-sky-500\/10:hover {
+  background-color: color-mix(in srgb, var(--acc-500) 10%, transparent);
+}
+.synhale-deck-scope .bg-sky-500\/15,
+.synhale-deck-scope .hover\:bg-sky-500\/15:hover {
+  background-color: color-mix(in srgb, var(--acc-500) 15%, transparent);
 }
 .synhale-deck-scope .bg-sky-500\/20,
 .synhale-deck-scope .hover\:bg-sky-500\/20:hover {
@@ -190,8 +217,17 @@ input, textarea {
 .synhale-deck-scope .hover\:bg-sky-900\/40:hover {
   background-color: color-mix(in srgb, var(--acc-900) 40%, transparent);
 }
-.synhale-deck-scope .hover\:bg-sky-600:hover {
+.synhale-deck-scope .bg-sky-600,
+.synhale-deck-scope .hover\:bg-sky-600:hover,
+.synhale-deck-scope .active\:bg-sky-600:active {
   background-color: var(--acc-600);
+}
+.synhale-deck-scope .hover\:bg-sky-400:hover {
+  background-color: var(--acc-400);
+}
+.synhale-deck-scope .hover\:bg-sky-700:hover,
+.synhale-deck-scope .active\:bg-sky-700:active {
+  background-color: var(--acc-700);
 }
 
 .synhale-deck-scope .text-sky-200 {
@@ -204,6 +240,9 @@ input, textarea {
 .synhale-deck-scope .text-sky-400\/90,
 .synhale-deck-scope .text-sky-400\/70 {
   color: var(--acc-400);
+}
+.synhale-deck-scope .text-sky-500 {
+  color: var(--acc-500);
 }
 .synhale-deck-scope .text-sky-600 {
   color: var(--acc-600);

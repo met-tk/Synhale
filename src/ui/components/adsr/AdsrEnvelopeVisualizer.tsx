@@ -273,24 +273,22 @@ export const AdsrEnvelopeVisualizer: React.FC<AdsrEnvelopeVisualizerProps> = ({
           />
           <span className={`uppercase font-semibold tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
             {isPoly
-              ? 'PER-NOTE ADSR · 独立音符物理包络基线 (多音动效已停用)'
+              ? 'ADSR · 音符包络 (动效已停用)'
               : isPlaying
-              ? 'MONOPHONIC ADSR · 单音发声维持包络'
-              : 'ADSR ENVELOPE · 音色物理包络'}
+              ? 'ADSR · 单音发声维持包络'
+              : 'ADSR · 振幅包络'}
           </span>
         </div>
 
         {/* Status chip */}
         <div className="flex items-center gap-1.5">
-          {isInteractive && (
+          {isInteractive && activeHandle && (
             <span className={`text-[7.5px] font-mono px-1 py-0.5 rounded border uppercase tracking-wider ${
-              activeHandle
+              isDark
                 ? 'border-sky-500/80 bg-sky-950/80 text-sky-300'
-                : isDark
-                ? 'border-neutral-800 bg-neutral-900/60 text-slate-400'
-                : 'border-neutral-200 bg-white text-slate-500'
+                : 'border-sky-500 bg-sky-50 text-sky-700 font-semibold'
             }`}>
-              {activeHandle ? `DRAGGING ${activeHandle}` : 'DRAG NODES'}
+              {`DRAGGING ${activeHandle}`}
             </span>
           )}
           <span className={`text-[8px] font-mono px-1.5 py-0.5 rounded border ${

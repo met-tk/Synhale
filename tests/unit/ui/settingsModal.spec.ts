@@ -200,7 +200,7 @@ describe('SettingsModal UI Component', () => {
     );
 
     expect(screen.getByText(/指示器透明度/)).toBeDefined();
-    expect(screen.getByText('20%')).toBeDefined();
+    expect(screen.getAllByText('20%').length).toBeGreaterThanOrEqual(1);
 
     const slider = screen.getByLabelText('透明度滑块');
     fireEvent.change(slider, { target: { value: '45' } });

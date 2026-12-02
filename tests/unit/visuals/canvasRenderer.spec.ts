@@ -280,4 +280,124 @@ describe('CanvasRenderer Unit Tests', () => {
       expect(calculateTimeDilationRate('exhale', -1)).toBeGreaterThanOrEqual(0.20);
     });
   });
+
+  describe('Live Loop C1 Continuity Smoothing', () => {
+    it('preserves continuous time flow and smooth luminance across exhale -> inhale when holdOut is skipped', () => {
+      let rafCallback: ((ts: number) => void) | null = null;
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+        rafCallback = cb;
+        return 101;
+      });
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+      vi.spyOn(performance, 'now').mockReturnValue(1000);
+
+      let currentParams: VisualRenderParams = {
+        width: 800,
+        height: 600,
+        dpr: 1,
+        breathMacro: 0.01,
+        stage: 'exhale',
+        stageProgress: 0.99,
+        isDarkTheme: true,
+        preset: 'lissajousKnot',
+        oscAActivity: 0.8,
+        oscBActivity: 0.6,
+        isPlaying: true
+      };
+
+      const renderer = new CanvasRenderer();
+      const recorded: Array<{ elapsedTime: number; luminance: number }> = [];
+      vi.spyOn(renderer, 'render').mockImplementation((_c, params) => {
+        recorded.push({
+          elapsedTime: (renderer as unknown as { elapsedTime: number }).elapsedTime,
+          luminance: params.organicMotion?.luminance ?? 0
+        });
+      });
+
+      renderer.start(canvas, () => currentParams);
+      expect(rafCallback).not.toBeNull();
+
+      // Frame 0 & Frame 1 during end of exhale (20ms step exceeds 16.67ms budget gate)
+      rafCallback!(1020);
+      currentParams = { ...currentParams, stage: 'exhale', stageProgress: 1.0, breathMacro: 0.0 };
+      rafCallback!(1040);
+
+      // Frame 2 skips holdOut directly into inhale start (Relax 4-7-8 transition)
+      currentParams = { ...currentParams, stage: 'inhale', stageProgress: 0.01, breathMacro: 0.001 };
+      rafCallback!(1060);
+
+      expect(recorded).toHaveLength(3);
+      const dtElapsed = recorded[2].elapsedTime - recorded[1].elapsedTime;
+      const effectiveRate = dtElapsed / 0.02;
+      // Time rate stays near 1.0x instead of collapsing to 0.22x
+      expect(effectiveRate).toBeGreaterThan(0.95);
+      // Luminance bridges smoothly instead of stepping +0.05 in a single frame
+      expect(Math.abs(recorded[2].luminance - recorded[1].luminance)).toBeLessThan(0.02);
+
+      renderer.reset();
+    });
+
+    it('slews oscAActivity and time dilation smoothly when starting playback from idle', () => {
+      let rafCallback: ((ts: number) => void) | null = null;
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+        rafCallback = cb;
+        return 202;
+      });
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+      vi.spyOn(performance, 'now').mockReturnValue(2000);
+
+      let currentParams: VisualRenderParams = {
+        width: 800,
+        height: 600,
+        dpr: 1,
+        breathMacro: 0.0,
+        stage: 'inhale',
+        stageProgress: 0.0,
+        isDarkTheme: true,
+        preset: 'lissajousKnot',
+        oscAActivity: 0.0,
+        oscBActivity: 0.0,
+        isPlaying: false
+      };
+
+      const renderer = new CanvasRenderer();
+      const recorded: Array<{ elapsedTime: number; oscA: number }> = [];
+      vi.spyOn(renderer, 'render').mockImplementation((_c, params) => {
+        recorded.push({
+          elapsedTime: (renderer as unknown as { elapsedTime: number }).elapsedTime,
+          oscA: params.oscAActivity
+        });
+      });
+
+      renderer.start(canvas, () => currentParams);
+      rafCallback!(2020);
+      rafCallback!(2040);
+
+      // Click Play: binary step in raw params from 0 -> 0.8 and isPlaying false -> true
+      currentParams = {
+        ...currentParams,
+        stage: 'inhale',
+        stageProgress: 0.01,
+        oscAActivity: 0.8,
+        oscBActivity: 0.6,
+        isPlaying: true
+      };
+      rafCallback!(2060);
+      rafCallback!(2080);
+
+      expect(recorded).toHaveLength(4);
+      // Idle frame stays gentle
+      expect(recorded[1].oscA).toBe(0);
+      // First active frame slews gently instead of popping to 0.8
+      expect(recorded[2].oscA).toBeGreaterThan(0.02);
+      expect(recorded[2].oscA).toBeLessThan(0.20);
+      // Second active frame continues rising monotonically
+      expect(recorded[3].oscA).toBeGreaterThan(recorded[2].oscA);
+      // Time rate ramps gently from idle 0.22x instead of jumping straight to 1.0x
+      const firstPlayRate = (recorded[2].elapsedTime - recorded[1].elapsedTime) / 0.02;
+      expect(firstPlayRate).toBeLessThan(0.35);
+
+      renderer.reset();
+    });
+  });
 });

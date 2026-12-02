@@ -121,7 +121,7 @@ export const OscACard: React.FC<OscACardProps> = ({
         <div className="flex flex-col gap-1 min-w-[130px] flex-1 max-w-[165px]">
           <div className="flex items-center justify-between">
             <span className="text-[10px] uppercase font-mono text-slate-400 tracking-wider">
-              波表
+              波表 · WAVETABLE
             </span>
             <span className="text-[9px] text-slate-400 font-mono">
               {instTableIndex + 1}/{MULTI_FRAME_WAVETABLES.length}
@@ -190,8 +190,8 @@ export const OscACard: React.FC<OscACardProps> = ({
         <div className={`flex flex-col gap-2 p-2.5 rounded-lg border min-w-[220px] max-w-[260px] flex-1 ${isDark ? 'bg-neutral-950/40 border-neutral-800/70 shadow-inner' : 'bg-slate-50 border-slate-200'}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <span className={`text-[10px] uppercase font-mono font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                和弦模式
+              <span className={`text-[10px] uppercase font-mono font-semibold tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                和弦 · CHORD
               </span>
             </div>
             <button
@@ -255,7 +255,28 @@ export const OscACard: React.FC<OscACardProps> = ({
           <div className={`p-2.5 rounded-lg border ${innerCardClass}`}>
             <div className="text-[9px] font-mono uppercase text-slate-400 font-semibold tracking-wider mb-2 flex items-center justify-between">
               <span>调谐与塑形 · Tuning &amp; Warp</span>
-              
+              <button
+                type="button"
+                aria-label="Warp Mode"
+                title="切换 Warp 模式"
+                onClick={() => {
+                  const curMode = oscAParams.warpMode ?? 'off';
+                  const idx = WARP_MODE_OPTIONS.findIndex(m => m.mode === curMode);
+                  const next = WARP_MODE_OPTIONS[(idx + 1) % WARP_MODE_OPTIONS.length].mode;
+                  updateOscA({ warpMode: next });
+                }}
+                className={`px-1.5 py-0.5 rounded-md text-[8px] font-mono tracking-wider border transition-colors ${
+                  (oscAParams.warpMode ?? 'off') !== 'off'
+                    ? isDark
+                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 font-semibold'
+                      : 'bg-sky-50 text-sky-700 border-sky-400 font-semibold'
+                    : isDark
+                    ? 'bg-neutral-800 text-slate-400 border-neutral-700 hover:text-slate-200'
+                    : 'bg-white text-slate-500 border-slate-300 hover:text-slate-800'
+                }`}
+              >
+                WARP: {(oscAParams.warpMode ?? 'off').toUpperCase()}
+              </button>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2 items-center justify-items-center">
@@ -328,45 +349,23 @@ export const OscACard: React.FC<OscACardProps> = ({
                 onLongPress={() => setActiveModTarget({ id: modId('wt-pos'), label: `OSC A${instanceSuffix} WT Position` })}
               />
 
-              {/* 5. WARP (With compact mode switcher) */}
-              <div className="flex flex-col items-center">
-                <button
-                  type="button"
-                  aria-label="Warp Mode"
-                  title="切换 Warp 模式"
-                  onClick={() => {
-                    const curMode = oscAParams.warpMode ?? 'off';
-                    const idx = WARP_MODE_OPTIONS.findIndex(m => m.mode === curMode);
-                    const next = WARP_MODE_OPTIONS[(idx + 1) % WARP_MODE_OPTIONS.length].mode;
-                    updateOscA({ warpMode: next });
-                  }}
-                  className={`mb-1 px-1.5 py-0.5 rounded text-[8px] font-mono tracking-wider border transition-colors ${
-                    (oscAParams.warpMode ?? 'off') !== 'off'
-                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 font-semibold'
-                      : isDark
-                      ? 'bg-neutral-800 text-slate-400 border-neutral-700 hover:text-slate-200'
-                      : 'bg-white text-slate-500 border-slate-300 hover:text-slate-800'
-                  }`}
-                >
-                  {(oscAParams.warpMode ?? 'off').toUpperCase()}
-                </button>
-                <Knob
-                  id={isInstance ? `${sourceId}-warp` : "osca-warp"}
-                  label="WARP"
-                  ariaLabel="Osc A Warp"
-                  value={oscAParams.warp ?? 0}
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  unit="%"
-                  formatValue={v => `${Math.round(v * 100)}%`}
-                  breathStage={breathStage}
-                  assignedModulation={modulationRoutes[modId('warp')]}
-                  liveModOffset={computeLiveModOffset(modId('warp'))}
-                  onChange={val => updateOscA({ warp: val })}
-                  onLongPress={() => setActiveModTarget({ id: modId('warp'), label: `OSC A${instanceSuffix} Warp Shaping` })}
-                />
-              </div>
+              {/* 5. WARP */}
+              <Knob
+                id={isInstance ? `${sourceId}-warp` : "osca-warp"}
+                label="WARP"
+                ariaLabel="Osc A Warp"
+                value={oscAParams.warp ?? 0}
+                min={0}
+                max={1}
+                step={0.01}
+                unit="%"
+                formatValue={v => `${Math.round(v * 100)}%`}
+                breathStage={breathStage}
+                assignedModulation={modulationRoutes[modId('warp')]}
+                liveModOffset={computeLiveModOffset(modId('warp'))}
+                onChange={val => updateOscA({ warp: val })}
+                onLongPress={() => setActiveModTarget({ id: modId('warp'), label: `OSC A${instanceSuffix} Warp Shaping` })}
+              />
 
               {/* 6. PHASE */}
               <Knob

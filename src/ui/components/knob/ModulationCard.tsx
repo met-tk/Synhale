@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Trash2, Check, Sliders, Activity, Wind, Waves, Compass, Clock, Maximize2 } from 'lucide-react';
 import { ThemeContext } from '../../theme/ThemeProvider';
+import { BREATH_STAGE_META } from '../../theme';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import type { ModulationRoute, ModulationSource, FullBreathCurveData, BreathStage } from '../../../types';
 import {
@@ -315,19 +316,16 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
               </svg>
             </div>
             <div className="flex-1 text-left">
-              <div className="flex items-center justify-between text-[11px] font-mono text-sky-500 font-medium mb-1">
+              <div className="flex items-center justify-between text-[11px] font-mono text-sky-500 font-medium mb-1.5">
                 <span>{isPlaying ? '实时驱动' : '已暂停'}</span>
-                <span>{Math.round(breathFactor * 100)}%</span>
+                <span className="tabular-nums">{Math.round(breathFactor * 100)}%</span>
               </div>
               <div className={`w-full ${isDark ? 'bg-neutral-800' : 'bg-neutral-200'} h-1.5 rounded-full overflow-hidden`}>
                 <div
-                  className="h-full bg-gradient-to-r from-sky-400 to-indigo-500 transition-all duration-75"
+                  className="h-full bg-sky-400 transition-all duration-75"
                   style={{ width: `${Math.round(breathFactor * 100)}%` }}
                 />
               </div>
-              <p className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-neutral-500'} mt-1 leading-tight`}>
-                {currentSourceMeta.descZh}
-              </p>
             </div>
           </div>
         );
@@ -366,17 +364,17 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
                 stroke={isDark ? "#334155" : "#cbd5e1"}
                 strokeDasharray="2,2"
               />
-              <path d={d} fill="none" stroke="#a855f7" strokeWidth={1.5} />
+              <path d={d} fill="none" stroke="#818cf8" strokeWidth={1.5} />
               <circle
                 cx={partX}
                 cy={partY}
                 r={3.5}
-                fill="#c084fc"
-                className="drop-shadow-[0_0_6px_#c084fc]"
+                fill="#a5b4fc"
+                className="drop-shadow-[0_0_6px_rgba(129,140,248,0.6)]"
               />
             </svg>
             <div className="flex-1 text-left">
-              <span className="text-[11px] font-mono text-purple-400 font-medium block mb-0.5">
+              <span className="text-[11px] font-mono text-indigo-400 font-medium block mb-0.5">
                 正弦周期震荡 · {lfo1Rate.toFixed(2)} Hz {isPlaying ? '' : '(已静止)'}
               </span>
               <p className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-neutral-500'} leading-tight`}>
@@ -474,46 +472,49 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
               }`}>
                 <span className="flex items-center gap-1.5 text-sky-400 font-semibold uppercase tracking-wider">
                   <Clock size={12} strokeWidth={1.5} />
-                  <span>阶段包络全景</span>
+                  <span>阶段包络全景 · PANORAMA</span>
                 </span>
-                <span className={`flex items-center gap-1 text-[9px] font-mono transition-colors ${
-                  isDark ? 'text-sky-400/90 group-hover:text-sky-300' : 'text-sky-600 group-hover:text-sky-700'
-                }`}>
-                  <span>工作台</span>
-                  <Maximize2 size={10} strokeWidth={1.5} className="group-hover:scale-110 transition-transform" />
-                </span>
+                <Maximize2
+                  size={11}
+                  strokeWidth={1.6}
+                  className={`transition-transform group-hover:scale-110 ${
+                    isDark ? 'text-sky-400/90 group-hover:text-sky-300' : 'text-sky-600 group-hover:text-sky-700'
+                  }`}
+                />
               </div>
 
               {/* Oscilloscope Stage Canvas */}
-              <div className={`relative w-full h-[105px] rounded-lg border overflow-hidden flex items-center justify-center ${
+              <div className={`relative w-full h-[112px] rounded-lg border overflow-hidden flex items-center justify-center ${
                 isDark ? 'bg-[#05070a] border-neutral-800/80' : 'bg-slate-50 border-neutral-200'
               }`}>
                 {/* 4 Stage Ambient Columns & Status */}
-                <div className="absolute inset-0 grid grid-cols-4 pointer-events-none">
-                  {[
-                    { key: 'inhale', label: '吸气 Inhale', sub: '充能', activeBg: isDark ? 'bg-sky-500/[0.08]' : 'bg-sky-500/[0.12]', textCol: 'text-sky-500 font-semibold', val: stageMetrics.inhale },
-                    { key: 'holdIn', label: '屏息 Hold In', sub: '悬停', activeBg: isDark ? 'bg-indigo-500/[0.08]' : 'bg-indigo-500/[0.12]', textCol: 'text-indigo-500 font-semibold', val: stageMetrics.holdIn },
-                    { key: 'exhale', label: '呼气 Exhale', sub: '释放', activeBg: isDark ? 'bg-purple-500/[0.08]' : 'bg-purple-500/[0.12]', textCol: 'text-purple-500 font-semibold', val: stageMetrics.exhale },
-                    { key: 'holdOut', label: '静息 Hold Out', sub: '止息', activeBg: isDark ? 'bg-teal-500/[0.08]' : 'bg-teal-500/[0.12]', textCol: 'text-teal-500 font-semibold', val: stageMetrics.holdOut }
-                  ].map(s => {
+                <div className="absolute inset-0 grid grid-cols-4 pointer-events-none z-20">
+                  {([
+                    { key: 'inhale' as const, val: stageMetrics.inhale },
+                    { key: 'holdIn' as const, val: stageMetrics.holdIn },
+                    { key: 'exhale' as const, val: stageMetrics.exhale },
+                    { key: 'holdOut' as const, val: stageMetrics.holdOut }
+                  ]).map(s => {
                     const isCurr = stage === s.key;
+                    const meta = BREATH_STAGE_META[s.key];
+                    const activeBg = isDark ? meta.activeBgDarkClass : meta.activeBgLightClass;
+                    const textCol = `${isDark ? meta.textDarkClass : meta.textLightClass} font-semibold`;
                     return (
                       <div
                         key={s.key}
                         className={`h-full border-r last:border-r-0 flex flex-col justify-between p-1.5 transition-colors ${
                           isDark ? 'border-neutral-800/40' : 'border-neutral-200/80'
-                        } ${isCurr ? s.activeBg : ''}`}
+                        } ${isCurr ? activeBg : ''}`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className={`text-[9px] font-mono font-medium ${isCurr ? `${s.textCol} font-bold` : (isDark ? 'text-slate-400' : 'text-neutral-500')}`}>
-                            {s.label}
+                        <div className="flex items-center justify-between gap-1">
+                          <span className={`text-[9.5px] font-mono font-medium whitespace-nowrap ${isCurr ? `${textCol} font-bold` : (isDark ? 'text-slate-400' : 'text-neutral-500')}`}>
+                            {meta.labelZh}
                           </span>
                           {isCurr && isPlaying && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                           )}
                         </div>
-                        <div className={`flex items-center justify-between text-[9px] font-mono ${isDark ? 'text-slate-500' : 'text-neutral-400'}`}>
-                          <span>{s.sub}</span>
+                        <div className="flex items-center justify-end text-[9px] font-mono">
                           <span className={`font-mono tabular-nums ${isCurr ? (isDark ? 'text-slate-200 font-semibold' : 'text-neutral-900 font-semibold') : (isDark ? 'text-slate-400' : 'text-neutral-600')}`}>
                             {Math.round(s.val * 100)}%
                           </span>
@@ -524,7 +525,8 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
                 </div>
 
                 {/* Oscilloscope Grid & Waveform SVG */}
-                <svg viewBox={`0 0 ${totalW} ${totalH}`} preserveAspectRatio="none" className="w-full h-full overflow-visible z-10">
+                <div className="w-full h-full pt-5 pb-4 z-10">
+                  <svg viewBox={`0 0 ${totalW} ${totalH}`} preserveAspectRatio="none" className="w-full h-full block overflow-visible">
                   <defs>
                     <linearGradient id="medium-mseg-grad" x1="0%" y1="0%" x2="0%" y2="100%">
                       <stop offset="0%" stopColor="#38bdf8" stopOpacity={isDark ? "0.28" : "0.20"} />
@@ -581,17 +583,6 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
                     </g>
                   )}
                 </svg>
-
-                {/* Subtle Hover Action Hint Overlay */}
-                <div className={`absolute inset-0 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity pointer-events-none backdrop-blur-[0.5px] z-20 ${
-                  isDark ? 'bg-sky-950/25' : 'bg-sky-900/10'
-                }`}>
-                  <span className={`text-[10px] font-mono px-2.5 py-1 rounded-md border shadow-md flex items-center gap-1.5 ${
-                    isDark ? 'text-sky-200 bg-neutral-950/90 border-sky-500/50' : 'text-sky-900 bg-white/95 border-sky-300'
-                  }`}>
-                    <Maximize2 size={11} strokeWidth={1.5} className="text-sky-400" />
-                    <span>进入工作台</span>
-                  </span>
                 </div>
               </div>
             </div>
@@ -600,18 +591,20 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
             {onOpenStudio && (
               <button
                 type="button"
+                aria-label="打开工作台"
+                title="打开包络工作台"
                 onClick={() => {
                   onOpenStudio();
                   onClose();
                 }}
-                className={`w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg border text-xs font-mono font-medium shadow-sm transition-all ${
+                className={`w-full h-8 flex items-center justify-center rounded-md border shadow-sm transition-all ${
                   isDark
-                    ? 'border-sky-500/40 bg-sky-950/25 hover:bg-sky-950/50 hover:border-sky-400 text-sky-200'
-                    : 'border-sky-300 bg-sky-50 hover:bg-sky-100 hover:border-sky-400 text-sky-800'
+                    ? 'border-sky-500/40 bg-sky-950/25 hover:bg-sky-950/50 hover:border-sky-400 text-sky-300'
+                    : 'border-sky-300 bg-sky-50 hover:bg-sky-100 hover:border-sky-400 text-sky-700'
                 }`}
               >
-                <Maximize2 size={13} strokeWidth={1.5} className={isDark ? "text-sky-400" : "text-sky-600"} />
-                <span>打开工作台</span>
+                <Maximize2 size={14} strokeWidth={1.7} />
+                <span className="sr-only">打开工作台</span>
               </button>
             )}
           </div>
@@ -643,9 +636,7 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
 
   const modalContent = (
     <div
-      className={`fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-md overflow-y-auto ${
-        isDark ? 'bg-black/75' : 'bg-neutral-900/40'
-      }`}
+      className="synhale-deck-scope fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md overflow-y-auto"
       onClick={onClose}
     >
       <div
@@ -660,19 +651,25 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className={`flex items-center justify-between border-b pb-3 mb-4 ${
+        <div className={`flex items-center justify-between border-b pb-3.5 mb-4 ${
           isDark ? 'border-neutral-800' : 'border-neutral-200'
         }`}>
-          <div className="flex items-center gap-2">
-            <Sliders size={16} strokeWidth={1.5} className="text-violet-400" />
+          <div className="flex items-center gap-2.5">
+            <div className={`p-1.5 rounded-lg border ${
+              isDark
+                ? 'bg-sky-500/10 border-sky-500/20 text-sky-400'
+                : 'bg-sky-50 border-sky-200 text-sky-600'
+            }`}>
+              <Sliders size={15} strokeWidth={1.8} />
+            </div>
             <div>
               <h2 className={`text-xs font-semibold tracking-wider uppercase truncate ${
                 isDark ? 'text-slate-100' : 'text-neutral-900'
               }`}>
                 {targetLabel}
               </h2>
-              <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
-                调制源分配
+              <span className={`text-[10px] font-mono uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-neutral-500'}`}>
+                调制分配 · MODULATION
               </span>
             </div>
           </div>
@@ -680,13 +677,14 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close modulation card"
-            className={`transition-colors p-1.5 rounded-lg border border-transparent ${
+            title="关闭"
+            className={`w-7 h-7 flex items-center justify-center transition-colors rounded-md border border-transparent ${
               isDark
                 ? 'text-slate-400 hover:text-slate-100 hover:border-neutral-800 hover:bg-neutral-900'
-                : 'text-neutral-500 hover:text-neutral-900 hover:border-neutral-300 hover:bg-neutral-100'
+                : 'text-neutral-500 hover:text-neutral-900 hover:border-neutral-200 hover:bg-neutral-100'
             }`}
           >
-            <X size={15} strokeWidth={1.5} />
+            <X size={15} strokeWidth={1.8} />
           </button>
         </div>
 
@@ -697,10 +695,10 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
 
         {/* 1. Modulation Source Selector - Two-Branch Architecture */}
         <div className="mb-4 space-y-2.5">
-          <span className={`text-[10px] uppercase tracking-wider font-medium block ${
+          <span className={`text-[10px] font-mono uppercase tracking-wider font-medium block ${
             isDark ? 'text-slate-400' : 'text-neutral-500'
           }`}>
-            选择调制源
+            调制源 · SOURCE
           </span>
 
           {/* Branch A & B: Breath Dynamic Group & Internal Synth LFO Group */}
@@ -718,12 +716,12 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
             {
               key: 'lfo',
               title: '内部 LFO',
-              headerColor: 'text-purple-400',
+              headerColor: isDark ? 'text-indigo-400' : 'text-indigo-600',
               HeaderIcon: Activity,
               sources: LFO_SOURCES,
-              activeBtnDark: 'border-purple-500 bg-purple-950/70 text-purple-200 font-medium shadow-sm',
-              activeBtnLight: 'border-purple-500 bg-purple-50 text-purple-800 font-semibold shadow-sm',
-              activeIconColor: 'text-purple-400'
+              activeBtnDark: 'border-indigo-500 bg-indigo-950/70 text-indigo-200 font-medium shadow-sm',
+              activeBtnLight: 'border-indigo-500 bg-indigo-50 text-indigo-800 font-semibold shadow-sm',
+              activeIconColor: isDark ? 'text-indigo-400' : 'text-indigo-600'
             }
           ].map(group => {
             const GroupIcon = group.HeaderIcon;
@@ -742,7 +740,7 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
                         key={s.id}
                         type="button"
                         onClick={() => setSelectedSource(s.id)}
-                        className={`flex items-center gap-2 text-xs py-2 px-2.5 rounded-lg border transition-all text-left truncate ${
+                        className={`flex items-center gap-2 text-xs py-2 px-2.5 rounded-md border transition-all text-left truncate ${
                           isSelected
                             ? (isDark ? group.activeBtnDark : group.activeBtnLight)
                             : (isDark
@@ -763,10 +761,10 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
 
         {/* 2. Graphical Preview Area (Dynamic waveform/graphic for beginners) */}
         <div className="mb-0">
-          <span className={`text-[10px] uppercase tracking-wider font-medium block mb-1.5 ${
+          <span className={`text-[10px] font-mono uppercase tracking-wider font-medium block mb-1.5 ${
             isDark ? 'text-slate-400' : 'text-neutral-500'
           }`}>
-            波形预览
+            波形预览 · SCOPE
           </span>
           {renderSourceGraphic()}
         </div>
@@ -782,17 +780,17 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
           <div className={`flex justify-between items-center mb-2.5 pb-2 border-b ${
             isDark ? 'border-neutral-800/80' : 'border-neutral-200'
           }`}>
-            <span className={`text-[10px] uppercase tracking-wider font-medium ${
+            <span className={`text-[10px] font-mono uppercase tracking-wider font-medium ${
               isDark ? 'text-slate-400' : 'text-neutral-500'
             }`}>
               {selectedSource === 'stageProgress'
-                ? '阶段总控'
-                : '调制强度'}
+                ? '阶段总控 · DEPTH'
+                : '调制强度 · DEPTH'}
             </span>
-            <span className={`font-mono tabular-nums text-xs font-semibold px-2 py-0.5 rounded border shadow-sm ${
+            <span className={`font-mono tabular-nums text-xs font-semibold px-2 py-0.5 rounded-md border shadow-sm ${
               isDark
-                ? 'text-violet-300 bg-violet-950/70 border-violet-800/60'
-                : 'text-violet-700 bg-violet-50 border-violet-200'
+                ? 'text-sky-300 bg-sky-950/70 border-sky-500/40'
+                : 'text-sky-700 bg-sky-50 border-sky-300'
             }`}>
               {depthDisplay}
             </span>
@@ -857,10 +855,12 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
                         Math.max(135, Math.min(405, 270 + depth * getCurrentModSignal() * 135))
                       )}
                       fill="none"
-                      stroke={depth >= 0 ? '#00f0ff' : '#818cf8'}
                       strokeWidth={4}
                       strokeLinecap="round"
-                      className="drop-shadow-[0_0_6px_#00f0ff]"
+                      style={{
+                        stroke: depth >= 0 ? 'var(--acc-400, #38bdf8)' : '#818cf8',
+                        filter: `drop-shadow(0 0 6px ${depth >= 0 ? 'var(--acc-400, #38bdf8)' : '#818cf8'})`
+                      }}
                     />
                   )}
 
@@ -876,11 +876,13 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
                           cy={pt.y}
                           r={4.5}
                           fill="#ffffff"
-                          stroke={depth >= 0 ? '#00f0ff' : '#818cf8'}
                           strokeWidth={2}
-                          className="drop-shadow-[0_0_8px_#00f0ff]"
+                          style={{
+                            stroke: depth >= 0 ? 'var(--acc-400, #38bdf8)' : '#818cf8',
+                            filter: `drop-shadow(0 0 8px ${depth >= 0 ? 'var(--acc-400, #38bdf8)' : '#818cf8'})`
+                          }}
                         />
-                        <circle cx={pt.x} cy={pt.y} r={1.5} fill={depth >= 0 ? "#0284c7" : "#4f46e5"} />
+                        <circle cx={pt.x} cy={pt.y} r={1.5} style={{ fill: depth >= 0 ? 'var(--acc-600, #0284c7)' : '#4f46e5' }} />
                       </g>
                     );
                   })()}
@@ -1062,24 +1064,6 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
             </div>
           </div>
 
-          {selectedSource === 'stageProgress' && (
-            <div className={`mt-3 p-2 rounded-lg border text-[9.5px] leading-relaxed ${
-              isDark ? 'bg-neutral-950/70 border-neutral-800 text-slate-300' : 'bg-white border-neutral-200 text-neutral-700 shadow-sm'
-            }`}>
-              <div className="flex items-center gap-1.5 font-mono text-sky-500 font-medium mb-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
-                <span>作用机制</span>
-              </div>
-              <p className={`${isDark ? 'text-slate-400' : 'text-neutral-600'} mb-1`}>
-                包络定各阶段形态，推子定峰值强度；负值反相，0% 静音。
-              </p>
-              <div className={`font-mono text-[9px] px-1.5 py-0.5 rounded border ${
-                isDark ? 'text-sky-300/90 bg-neutral-900 border-neutral-800/60' : 'text-sky-700 bg-sky-50 border-sky-200'
-              }`}>
-                实际偏移 = 阶段包络值 × 垂直调制强度 × 旋钮量程
-              </div>
-            </div>
-          )}
         </div>
 
         {/* 4. Live Data Dynamic Indicator & Mode Toggle */}
@@ -1087,7 +1071,7 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
           isDark ? 'border-neutral-800 bg-neutral-900/40' : 'border-neutral-200 bg-neutral-50'
         }`}>
           <div className="flex items-center justify-between mb-2">
-            <span className={`text-[10px] uppercase tracking-wider font-medium ${
+            <span className={`text-[10px] font-mono uppercase tracking-wider font-medium ${
               isDark ? 'text-slate-400' : 'text-neutral-500'
             }`}>
               极性模式 · Polarity Mode
@@ -1098,8 +1082,8 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
               className={`text-xs px-2.5 py-1 rounded-md border font-mono transition-colors ${
                 isBipolar
                   ? (isDark
-                      ? 'border-violet-500/80 bg-violet-950/60 text-violet-200'
-                      : 'border-violet-300 bg-violet-100 text-violet-900 font-medium')
+                      ? 'border-sky-500/80 bg-sky-500/20 text-sky-300 font-semibold'
+                      : 'border-sky-400 bg-sky-50 text-sky-800 font-semibold')
                   : (isDark
                       ? 'border-neutral-800 bg-neutral-900 text-slate-400'
                       : 'border-neutral-300 bg-white text-neutral-600')
@@ -1110,34 +1094,33 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
           </div>
 
           {/* Live Calculation Indicator Bar */}
-          <div className={`text-[10px] font-mono flex items-center justify-between mt-2 pt-2 border-t ${
-            isDark ? 'border-neutral-800/80 text-slate-400' : 'border-neutral-200 text-neutral-600'
+          <div className={`text-[10px] font-mono tabular-nums flex items-center justify-end mt-2 pt-2 border-t ${
+            isDark ? 'border-neutral-800/80 text-sky-300' : 'border-neutral-200 text-sky-700 font-medium'
           }`}>
-            <span>参数影响范围:</span>
-            <span className={isDark ? "text-violet-300" : "text-violet-700 font-medium"}>
-              {formattedRange}
-            </span>
+            <span>{formattedRange}</span>
           </div>
         </div>
       </div>
     </div>
 
         {/* 5. Actions Footer */}
-        <div className={`flex items-center justify-between gap-2 pt-2 border-t ${
+        <div className={`flex items-center justify-between gap-2 pt-3 border-t ${
           isDark ? 'border-neutral-800' : 'border-neutral-200'
         }`}>
           {route ? (
             <button
               type="button"
               onClick={handleClear}
-              className={`flex items-center gap-1.5 text-xs py-1.5 px-3 rounded-lg border transition-colors ${
+              aria-label="取消分配"
+              title="取消分配"
+              className={`h-8 w-9 flex items-center justify-center rounded-md border transition-colors ${
                 isDark
-                  ? 'text-red-400 hover:text-red-300 border-neutral-800 hover:border-red-900/60'
-                  : 'text-red-600 hover:text-red-700 border-neutral-200 hover:border-red-300 hover:bg-red-50'
+                  ? 'text-rose-400 hover:text-rose-300 border-neutral-800 hover:border-rose-900/60 hover:bg-rose-950/20'
+                  : 'text-rose-600 hover:text-rose-700 border-neutral-200 hover:border-rose-300 hover:bg-rose-50'
               }`}
             >
-              <Trash2 size={13} strokeWidth={1.5} />
-              <span>取消分配</span>
+              <Trash2 size={14} strokeWidth={1.8} />
+              <span className="sr-only">取消分配</span>
             </button>
           ) : (
             <div />
@@ -1146,21 +1129,30 @@ export const ModulationCard: React.FC<ModulationCardProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className={`text-xs py-1.5 px-3 rounded-lg border transition-colors ${
+              aria-label="取消"
+              title="取消"
+              className={`h-8 w-9 flex items-center justify-center rounded-md border transition-colors ${
                 isDark
-                  ? 'text-slate-400 hover:text-slate-200 border-neutral-800 hover:border-neutral-700'
-                  : 'text-neutral-600 hover:text-neutral-900 border-neutral-200 hover:border-neutral-300 hover:bg-neutral-100'
+                  ? 'text-slate-400 hover:text-slate-200 border-neutral-800 hover:bg-neutral-900'
+                  : 'text-neutral-600 hover:text-neutral-900 border-neutral-300 hover:bg-neutral-100'
               }`}
             >
-              取消
+              <X size={14} strokeWidth={1.8} />
+              <span className="sr-only">取消</span>
             </button>
             <button
               type="button"
               onClick={handleApply}
-              className="flex items-center gap-1.5 text-xs font-semibold text-slate-950 bg-violet-400 hover:bg-violet-300 py-1.5 px-4 rounded-lg shadow-sm transition-colors"
+              aria-label="分配"
+              title="分配调制"
+              className={`h-8 w-10 flex items-center justify-center rounded-md shadow-sm transition-colors ${
+                isDark
+                  ? 'text-neutral-950 bg-sky-500 hover:bg-sky-400'
+                  : 'text-white bg-sky-600 hover:bg-sky-700'
+              }`}
             >
-              <Check size={14} strokeWidth={2} />
-              <span>分配</span>
+              <Check size={15} strokeWidth={2.2} />
+              <span className="sr-only">分配</span>
             </button>
           </div>
         </div>

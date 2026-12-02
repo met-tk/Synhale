@@ -109,7 +109,7 @@ export const BottomSheetDrawer: React.FC<BottomSheetDrawerProps> = ({
   };
 
   const drawerElement = (
-    <div className="fixed inset-0 z-50 flex items-end justify-center select-none">
+    <div className="synhale-deck-scope fixed inset-0 z-50 flex items-end justify-center select-none">
       {/* Backdrop */}
       <div
         role="presentation"
@@ -161,7 +161,7 @@ export const BottomSheetDrawer: React.FC<BottomSheetDrawerProps> = ({
               {title}
             </h2>
             {subTitle && (
-              <span className={`text-xs font-normal ${
+              <span className={`text-[10px] font-mono uppercase tracking-wider ${
                 isDark ? 'text-slate-400' : 'text-neutral-500'
               }`}>
                 {subTitle}
@@ -174,11 +174,14 @@ export const BottomSheetDrawer: React.FC<BottomSheetDrawerProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close drawer"
-              className={`p-1 rounded transition-colors ${
-                isDark ? 'text-slate-400 hover:text-slate-100' : 'text-neutral-500 hover:text-neutral-900'
+              title="关闭"
+              className={`w-7 h-7 flex items-center justify-center rounded-md border border-transparent transition-colors ${
+                isDark
+                  ? 'text-slate-400 hover:text-slate-100 hover:border-neutral-800 hover:bg-neutral-900'
+                  : 'text-neutral-500 hover:text-neutral-900 hover:border-neutral-200 hover:bg-neutral-100'
               }`}
             >
-              <X size={16} strokeWidth={1.5} />
+              <X size={15} strokeWidth={1.7} />
             </button>
           </div>
         </div>
@@ -279,7 +282,7 @@ export const BottomSheetDrawer: React.FC<BottomSheetDrawerProps> = ({
                         }}
                         aria-label="Preview waveform audio"
                         title="试听波形"
-                        className={`p-2 rounded transition-colors ${
+                        className={`p-2 rounded-md transition-colors ${
                           isDark
                             ? 'text-slate-400 hover:text-sky-400 hover:bg-neutral-700/60'
                             : 'text-neutral-500 hover:text-sky-600 hover:bg-neutral-200'
@@ -299,7 +302,7 @@ export const BottomSheetDrawer: React.FC<BottomSheetDrawerProps> = ({
                         }}
                         aria-label="Edit preset"
                         title="重命名预设"
-                        className={`p-2 rounded transition-colors ${
+                        className={`p-2 rounded-md transition-colors ${
                           isDark
                             ? 'text-slate-400 hover:text-sky-300 hover:bg-neutral-700/60'
                             : 'text-neutral-500 hover:text-sky-600 hover:bg-neutral-200'
@@ -319,7 +322,7 @@ export const BottomSheetDrawer: React.FC<BottomSheetDrawerProps> = ({
                         }}
                         aria-label="Delete preset"
                         title="删除预设"
-                        className={`p-2 rounded transition-colors ${
+                        className={`p-2 rounded-md transition-colors ${
                           isDark
                             ? 'text-slate-400 hover:text-rose-400 hover:bg-neutral-700/60'
                             : 'text-neutral-500 hover:text-rose-600 hover:bg-rose-50'

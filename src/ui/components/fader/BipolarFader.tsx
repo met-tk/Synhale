@@ -339,8 +339,12 @@ export const BipolarFader = React.memo(function BipolarFader({
             />
             {hasLiveMod && (
               <div
-                className="absolute -left-1.5 w-4 h-[2.5px] rounded-full bg-cyan-300 shadow-[0_0_8px_#00f0ff] z-10"
-                style={{ bottom: `calc(${liveBottomPct}% - 1.25px)` }}
+                className="absolute -left-1.5 w-4 h-[2.5px] rounded-full bg-cyan-300 z-10"
+                style={{
+                  bottom: `calc(${liveBottomPct}% - 1.25px)`,
+                  backgroundColor: 'var(--acc-300, #7dd3fc)',
+                  boxShadow: '0 0 8px var(--acc-400, #38bdf8)'
+                }}
               />
             )}
           </div>

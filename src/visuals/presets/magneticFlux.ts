@@ -70,33 +70,14 @@ export function renderMagneticFlux(
 
   // Calibrated so at macro=1.0 (with globalScale=1.4), maximum span reaches ~0.375 * minDim <= 0.40 * minDim
   const baseR = minDim * 0.088;
-  const maxL = baseR * (1.20 + 1.45 * macro) * (1 + 0.05 * oscA);
+  const maxL = baseR * (1.20 + 1.45 * macro) * (1 + 0.05 * oscA * macro);
 
   const isHoldIn = params.stage === 'holdIn';
   const isHoldOut = params.stage === 'holdOut';
   const resonance = isHoldIn ? 0.5 + 0.5 * Math.sin(safeTime * 3.0) : 0;
 
-  // Continuous monotonic forward stage rotational progression (exact 2*PI modulo closure)
-  const p = Math.max(0, Math.min(1, params.stageProgress));
-  const smoothP = p * p * (3 - 2 * p);
-  let stageRotation = 0;
-  switch (params.stage) {
-    case 'inhale':
-      stageRotation = 2.80 * smoothP;
-      break;
-    case 'holdIn':
-      stageRotation = 2.80 + 0.34 * smoothP + 0.015 * Math.sin(p * Math.PI) * Math.sin(safeTime * 2.0);
-      break;
-    case 'exhale':
-      stageRotation = 3.14 + 2.80 * smoothP;
-      break;
-    case 'holdOut':
-      stageRotation = 5.94 + (Math.PI * 2 - 5.94) * smoothP;
-      break;
-  }
-
-  // Slow azimuthal drift of the magnetosphere cage
-  const drift = safeTime * 0.08 + stageRotation * 0.25;
+  // Slow azimuthal drift of the magnetosphere cage driven continuously by time-dilated safeTime
+  const drift = safeTime * 0.18;
 
   // Dipole axial tilt (11.5 degrees geomagnetic tilt + subtle kinetic nutation)
   const baseTilt = 0.20; // ~11.5 degrees

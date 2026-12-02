@@ -3,9 +3,9 @@
  * Zero-GC batching, DPR scaling, 60fps locked scheduling, dark/light theme support.
  */
 
-import type { VisualRenderer, VisualRenderParams } from '../types';
+import type { OrganicMotionMetrics, VisualRenderer, VisualRenderParams } from '../types';
 import { PRESET_RENDERERS, ALL_PRESET_RENDERERS } from './presets';
-import { evaluateOrganicBreathMotion } from './organicMotion';
+import { calculateLayerMacro, evaluateOrganicBreathMotion } from './organicMotion';
 import { capDpr, createBudgetFrameGate } from '../performance/budget';
 
 /**
@@ -111,6 +111,52 @@ export class CanvasRenderer implements VisualRenderer {
   private animationFrameId: number | null = null;
   private lastTimestamp = 0;
   private elapsedTime = 0;
+  /** Live cross-frame C1 continuity state (zero per-frame heap allocation). */
+  private liveDilationRate = 0.22;
+  private liveOscA = 0;
+  private liveOscB = 0;
+  private hasSmoothedState = false;
+  private smoothedMacro = 0;
+  private smoothedLuminance = 0.4;
+  private smoothedTension = 0;
+  private smoothedDamping = 0.3;
+  private smoothedAperture = 0;
+  private liveLayerStage: VisualRenderParams['stage'] = 'inhale';
+  private liveLayerProgress = 0;
+  private liveLayerTime = 0;
+  private readonly liveOrganicMotion: OrganicMotionMetrics = {
+    macro: 0,
+    scale: 1.0,
+    luminance: 0.4,
+    bloomBlur: 0,
+    bloomAlpha: 0,
+    audioTremor: 0,
+    velocity: 0,
+    tension: 0,
+    damping: 0.3,
+    aperture: 0,
+    waveDrift: 0,
+    getLayerMacro: (layerIndex: number, totalLayers: number) =>
+      calculateLayerMacro(
+        this.liveLayerStage,
+        this.liveLayerProgress,
+        layerIndex,
+        totalLayers,
+        this.liveLayerTime
+      )
+  };
+  private readonly liveParams: VisualRenderParams = {
+    width: 0,
+    height: 0,
+    dpr: 1,
+    breathMacro: 0,
+    stage: 'inhale',
+    stageProgress: 0,
+    isDarkTheme: true,
+    preset: 'minimalRing',
+    oscAActivity: 0,
+    oscBActivity: 0
+  };
   /** Last quantized alpha keys used to skip redundant string building when unchanged. */
   private lastGuideAlphaKey = -1;
   private lastGlowAlphaKey = -1;
@@ -127,6 +173,10 @@ export class CanvasRenderer implements VisualRenderer {
     this.stop();
     this.elapsedTime = 0;
     this.lastTimestamp = 0;
+    this.hasSmoothedState = false;
+    this.liveDilationRate = 0.22;
+    this.liveOscA = 0;
+    this.liveOscB = 0;
   }
 
   /**
@@ -149,10 +199,100 @@ export class CanvasRenderer implements VisualRenderer {
         this.lastTimestamp = timestamp;
 
         const params = getParams();
-        const dilation = calculateTimeDilationRate(params.stage, params.stageProgress);
-        this.elapsedTime += dt * dilation;
+        let targetDilation = 1.0;
+        if (params.isPlaying === false) {
+          targetDilation = 0.22;
+        } else if (params.stage === 'holdIn') {
+          targetDilation = 0.28;
+        } else if (params.stage === 'holdOut') {
+          targetDilation = 0.22;
+        }
 
-        this.render(ctx, params);
+        const rawOscA = Number.isFinite(params.oscAActivity) ? Math.max(0, Math.min(1, params.oscAActivity)) : 0;
+        const rawOscB = Number.isFinite(params.oscBActivity) ? Math.max(0, Math.min(1, params.oscBActivity)) : 0;
+
+        if (!this.hasSmoothedState) {
+          this.liveDilationRate = params.isPlaying === false
+            ? 0.22
+            : calculateTimeDilationRate(params.stage, params.stageProgress);
+          this.liveOscA = rawOscA;
+          this.liveOscB = rawOscB;
+        } else {
+          const dilationAlpha = 1 - Math.exp(-dt * 3.6);
+          this.liveDilationRate += (targetDilation - this.liveDilationRate) * dilationAlpha;
+
+          const oscAlpha = 1 - Math.exp(-dt * 6.0);
+          this.liveOscA += (rawOscA - this.liveOscA) * oscAlpha;
+          this.liveOscB += (rawOscB - this.liveOscB) * oscAlpha;
+        }
+
+        this.elapsedTime += dt * this.liveDilationRate;
+
+        if (!params.organicMotion) {
+          const rawMotion = evaluateOrganicBreathMotion(
+            params.stage,
+            params.stageProgress,
+            params.breathMacro,
+            this.elapsedTime,
+            this.liveOscA,
+            this.liveOscB,
+            params.isDarkTheme
+          );
+
+          if (!this.hasSmoothedState) {
+            this.smoothedMacro = rawMotion.macro;
+            this.smoothedLuminance = rawMotion.luminance;
+            this.smoothedTension = rawMotion.tension;
+            this.smoothedDamping = rawMotion.damping;
+            this.smoothedAperture = rawMotion.aperture;
+            this.hasSmoothedState = true;
+          } else {
+            const motionAlpha = 1 - Math.exp(-dt * 16.0);
+            this.smoothedMacro += (rawMotion.macro - this.smoothedMacro) * motionAlpha;
+            this.smoothedLuminance += (rawMotion.luminance - this.smoothedLuminance) * motionAlpha;
+            this.smoothedTension += (rawMotion.tension - this.smoothedTension) * motionAlpha;
+            this.smoothedDamping += (rawMotion.damping - this.smoothedDamping) * motionAlpha;
+            this.smoothedAperture += (rawMotion.aperture - this.smoothedAperture) * motionAlpha;
+          }
+
+          this.liveLayerStage = params.stage;
+          this.liveLayerProgress = params.stageProgress;
+          this.liveLayerTime = this.elapsedTime;
+
+          this.liveOrganicMotion.macro = this.smoothedMacro;
+          this.liveOrganicMotion.scale = 1.0 + 0.4 * this.smoothedMacro;
+          this.liveOrganicMotion.luminance = this.smoothedLuminance;
+          this.liveOrganicMotion.bloomBlur = rawMotion.bloomBlur;
+          this.liveOrganicMotion.bloomAlpha = rawMotion.bloomAlpha;
+          this.liveOrganicMotion.audioTremor = rawMotion.audioTremor;
+          this.liveOrganicMotion.velocity = rawMotion.velocity;
+          this.liveOrganicMotion.tension = this.smoothedTension;
+          this.liveOrganicMotion.damping = this.smoothedDamping;
+          this.liveOrganicMotion.aperture = this.smoothedAperture;
+          this.liveOrganicMotion.waveDrift = rawMotion.waveDrift;
+        }
+
+        if (!this.hasSmoothedState) {
+          this.hasSmoothedState = true;
+        }
+
+        this.liveParams.width = params.width;
+        this.liveParams.height = params.height;
+        this.liveParams.dpr = params.dpr;
+        this.liveParams.breathMacro = params.breathMacro;
+        this.liveParams.stage = params.stage;
+        this.liveParams.stageProgress = params.stageProgress;
+        this.liveParams.isDarkTheme = params.isDarkTheme;
+        this.liveParams.background = params.background;
+        this.liveParams.preset = params.preset;
+        this.liveParams.oscAActivity = this.liveOscA;
+        this.liveParams.oscBActivity = this.liveOscB;
+        this.liveParams.isPlaying = params.isPlaying;
+        this.liveParams.showMaxBoundary = params.showMaxBoundary;
+        this.liveParams.hideBoundaryGuide = params.hideBoundaryGuide;
+        this.liveParams.organicMotion = params.organicMotion ?? this.liveOrganicMotion;
+
+        this.render(ctx, this.liveParams);
       }
 
       if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
