@@ -1,7 +1,7 @@
 {
   "name": "synhale",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "半模块化呼吸声疗数字合成器 · A semi-modular breath synthesizer",
   "author": "met-tk",
   "type": "module",

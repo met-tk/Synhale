@@ -24,7 +24,10 @@ import {
   DEFAULT_LANE_B_ORDER,
   getEffectModuleType,
   getDefaultEffectParams,
-  EffectModuleType
+  EffectModuleType,
+  isValidEffectInstanceId,
+  validateMoveEffectBetweenLanes,
+  validateUnstageEffectToLane
 } from '../../../types/audio';
 
 export interface SignalFlowGraphProps {
@@ -43,6 +46,9 @@ export interface SignalFlowGraphProps {
   onLaneReorder?: (lane: 'laneA' | 'laneB', newOrder: string[]) => void;
   onMoveEffectBetweenLanes?: (effectId: string, fromLane: 'laneA' | 'laneB', toLane: 'laneA' | 'laneB') => void;
   activeSources?: string[];
+  draggingItem?: any;
+  onDragModuleChange?: (module: any) => void;
+  onUnstageEffect?: (effectId: string, targetLane: 'laneA' | 'laneB', targetIndex?: number) => void;
 }
 
 export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
@@ -59,11 +65,21 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
   laneBOrder: propsLaneBOrder,
   onLaneReorder,
   onMoveEffectBetweenLanes,
-  activeSources: propsActiveSources
+  activeSources: propsActiveSources,
+  draggingItem: controlledDraggingItem,
+  onDragModuleChange,
+  onUnstageEffect
 }) => {
   // Drag-and-drop state for live reordering and cross-bus transfers
   const [draggedItem, setDraggedItem] = useState<{ id: string; sourceLane: 'laneA' | 'laneB' } | null>(null);
   const [dropTarget, setDropTarget] = useState<{ lane: 'laneA' | 'laneB'; targetIndex: number } | null>(null);
+  const onDragModuleChangeRef = useRef(onDragModuleChange);
+  onDragModuleChangeRef.current = onDragModuleChange;
+  const isDraggingRef = useRef(false);
+
+  useEffect(() => {
+    isDraggingRef.current = Boolean(draggedItem || controlledDraggingItem);
+  }, [draggedItem, controlledDraggingItem]);
 
   // Touch / Pointer-based long-press drag state (Android / iOS touchscreens
   // do NOT fire HTML5 dragstart/dragover, so we replicate the whole pipeline
@@ -75,8 +91,7 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
     sourceLane: 'laneA' | 'laneB';
     startX: number;
     startY: number;
-    armed: boolean;          // long-press timer fired
-    dragging: boolean;       // finger moved past slop while armed
+    dragging: boolean;
     ghostEl: HTMLElement | null;
     sourceEl: HTMLElement | null;
     lastTarget: { lane: 'laneA' | 'laneB'; targetIndex: number } | null;
@@ -126,22 +141,51 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
     setDropTarget(null);
   };
 
-  useEffect(() => () => {
-    clearLongPressTimer();
-    const st = touchDragRef.current;
-    if (st?.ghostEl && st.ghostEl.parentNode) {
-      st.ghostEl.parentNode.removeChild(st.ghostEl);
-    }
-    touchDragRef.current = null;
+  useEffect(() => {
+    const handleGlobalDragReset = () => {
+      teardownTouchDrag();
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        onDragModuleChangeRef.current?.(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleGlobalDragReset();
+    };
+    window.addEventListener('dragend', handleGlobalDragReset);
+    window.addEventListener('drop', handleGlobalDragReset);
+    window.addEventListener('blur', handleGlobalDragReset);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      teardownTouchDrag();
+      window.removeEventListener('dragend', handleGlobalDragReset);
+      window.removeEventListener('drop', handleGlobalDragReset);
+      window.removeEventListener('blur', handleGlobalDragReset);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
+  const computeHorizontalInsertIndex = (
+    lane: 'laneA' | 'laneB',
+    index: number,
+    isLeftHalf: boolean,
+    activeId?: string,
+    activeSourceLane?: 'laneA' | 'laneB' | 'staged'
+  ): number | null => {
+    const order = lane === 'laneA' ? laneAOrder : laneBOrder;
+    const sourceIndex = activeId && activeSourceLane === lane ? order.indexOf(activeId) : -1;
+    if (sourceIndex !== -1) {
+      if (index === sourceIndex) return null;
+      if (index === sourceIndex + 1) return index + 1;
+      if (index === sourceIndex - 1) return index;
+    }
+    return isLeftHalf ? index : index + 1;
+  };
+
   const handleEffectPointerDown = (e: React.PointerEvent<HTMLDivElement>, id: string, lane: 'laneA' | 'laneB') => {
-    // Only arm touch pen input here — mouse is handled by HTML5 DnD
+    // Only arm touch/pen input here — mouse is handled cleanly by HTML5 DnD
     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
-    // Prevent scroll-capture so the user can long-press without the page scrolling
     e.stopPropagation();
-    // Capture the pointer so subsequent move/up events keep targeting this card
-    // even when the finger slides across sibling lanes.
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch { /* noop */ }
@@ -153,7 +197,6 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
       sourceLane: lane,
       startX: e.clientX,
       startY: e.clientY,
-      armed: false,
       dragging: false,
       ghostEl: null,
       sourceEl: e.currentTarget,
@@ -163,10 +206,8 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
     longPressTimerRef.current = setTimeout(() => {
       const st = touchDragRef.current;
       if (!st || st.dragging) return;
-      st.armed = true;
+      st.dragging = true;
       setDraggedItem({ id: st.id, sourceLane: st.sourceLane });
-
-      // Spawn a floating ghost element that follows the finger
       if (st.sourceEl && typeof document !== 'undefined') {
         const rect = st.sourceEl.getBoundingClientRect();
         const ghost = st.sourceEl.cloneNode(true) as HTMLElement;
@@ -178,19 +219,17 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
         ghost.style.pointerEvents = 'none';
         ghost.style.zIndex = '9999';
         ghost.style.opacity = '0.85';
-        ghost.style.transform = 'scale(1.05)';
         ghost.style.boxShadow = '0 8px 24px rgba(56,189,248,0.35)';
         ghost.style.transition = 'none';
         document.body.appendChild(ghost);
         st.ghostEl = ghost;
       }
-
       try {
         if (typeof navigator !== 'undefined' && (navigator as any).vibrate) {
           (navigator as any).vibrate(15);
         }
       } catch { /* noop */ }
-    }, 320);
+    }, 280);
   };
 
   const handleEffectPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -201,19 +240,13 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
     const dy = e.clientY - st.startY;
     const dist = Math.sqrt(dx * dx + dy * dy);
 
-    if (!st.armed) {
-      // Cancel pending long-press if user moved before hold time
+    if (!st.dragging) {
       if (dist > 8) {
         teardownTouchDrag();
       }
       return;
     }
 
-    // Armed: any movement = dragging
-    if (dist > 4) st.dragging = true;
-    if (!st.dragging) return;
-
-    // Prevent scrolling while dragging
     if (e.cancelable) e.preventDefault();
 
     if (st.ghostEl) {
@@ -223,7 +256,6 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
       st.ghostEl.style.top = `${e.clientY - h / 2}px`;
     }
 
-    // Locate drop target: prefer hovering card midpoint insertion, fallback to lane container
     const hit = hitTestEffectCard(e.clientX, e.clientY);
     let target: { lane: 'laneA' | 'laneB'; targetIndex: number } | null = null;
     if (hit) {
@@ -231,8 +263,10 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
       const idx = order.indexOf(hit.id);
       if (idx !== -1) {
         const midX = hit.rect.left + hit.rect.width / 2;
-        const insertIndex = e.clientX < midX ? idx : idx + 1;
-        target = { lane: hit.lane, targetIndex: insertIndex };
+        const insertIndex = computeHorizontalInsertIndex(hit.lane, idx, e.clientX < midX, st.id, st.sourceLane);
+        if (insertIndex !== null) {
+          target = { lane: hit.lane, targetIndex: insertIndex };
+        }
       }
     }
     if (!target) {
@@ -267,14 +301,25 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
         currentOrder.splice(oldIndex, 1);
         const insertAt = targetIndex > oldIndex ? targetIndex - 1 : targetIndex;
         const clamped = Math.max(0, Math.min(insertAt, currentOrder.length));
-        currentOrder.splice(clamped, 0, effectId);
-        if (onLaneReorder) {
-          onLaneReorder(targetLane, currentOrder);
-        } else if (targetLane === 'laneA' && onReorderEffects) {
-          onReorderEffects(currentOrder);
+        if (clamped !== oldIndex) {
+          currentOrder.splice(clamped, 0, effectId);
+          if (onLaneReorder) {
+            onLaneReorder(targetLane, currentOrder);
+          } else if (targetLane === 'laneA' && onReorderEffects) {
+            onReorderEffects(currentOrder);
+          }
         }
       }
     } else {
+      const moveValidation = validateMoveEffectBetweenLanes(
+        effectId,
+        sourceLane,
+        targetLane,
+        laneAOrder,
+        laneBOrder
+      );
+      if (!moveValidation.allowed) return;
+
       if (onMoveEffectBetweenLanes) {
         onMoveEffectBetweenLanes(effectId, sourceLane, targetLane);
       }
@@ -362,12 +407,12 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
   const isMultiLaneMode = Boolean(propsLaneBOrder || effects.laneBOrder || onLaneReorder || propsSourceRoutes || onMoveEffectBetweenLanes);
   const singleLaneOrder = effectOrder ?? ['gain', 'drive', 'filter', 'eq', 'adsr', 'delay', 'reverb'];
 
-  // Common node style builder
+  // Common node style builder (no transform scale shrink during drag)
   const getNodeClass = (isActive: boolean, isDragging = false) => {
     if (isDragging) {
       return isDark
-        ? 'border-sky-400/80 bg-sky-950/40 text-slate-400 opacity-40 scale-95 border-dashed shadow-[0_0_12px_rgba(56,189,248,0.2)]'
-        : 'border-sky-400 bg-sky-50 text-neutral-400 opacity-40 scale-95 border-dashed';
+        ? 'border-sky-400/80 bg-sky-950/40 text-slate-400 opacity-40 border-dashed shadow-[0_0_12px_rgba(56,189,248,0.2)]'
+        : 'border-sky-400 bg-sky-50 text-neutral-400 opacity-40 border-dashed';
     }
     if (isActive) {
       return isDark
@@ -449,16 +494,43 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
     );
   };
 
-  // Drag and Drop event handlers
-  const handleDragStart = (e: React.DragEvent, id: string, lane: 'laneA' | 'laneB') => {
+  // Drag and Drop event handlers (unified payload shared with HardwareDeck & App Staging Bay)
+  const handleDragStart = (e: React.DragEvent, id: string, lane: 'laneA' | 'laneB', effectName: string) => {
+    isDraggingRef.current = true;
     setDraggedItem({ id, sourceLane: lane });
-    e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'topology-effect', id, sourceLane: lane }));
-    e.dataTransfer.effectAllowed = 'move';
+    const unified = {
+      kind: 'effect' as const,
+      effectId: id,
+      lane,
+      effectName,
+      type: 'topology-effect',
+      id,
+      sourceLane: lane
+    };
+    const serialized = JSON.stringify(unified);
+    try {
+      e.dataTransfer.setData('application/json', serialized);
+      e.dataTransfer.setData('text/plain', serialized);
+      e.dataTransfer.effectAllowed = 'move';
+    } catch {
+      // noop
+    }
+    onDragModuleChange?.({ kind: 'effect', effectId: id, lane, effectName });
   };
 
   const handleDragEnd = () => {
+    isDraggingRef.current = false;
     setDraggedItem(null);
     setDropTarget(null);
+    onDragModuleChange?.(null);
+  };
+
+  const resolveActiveTopologySource = (): { id?: string; sourceLane?: 'laneA' | 'laneB' | 'staged' } => {
+    if (draggedItem) return draggedItem;
+    if (controlledDraggingItem && controlledDraggingItem.kind === 'effect') {
+      return { id: controlledDraggingItem.effectId, sourceLane: controlledDraggingItem.lane };
+    }
+    return {};
   };
 
   const handleCardDragOver = (e: React.DragEvent, lane: 'laneA' | 'laneB', index: number) => {
@@ -470,12 +542,52 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
     const rect = e.currentTarget.getBoundingClientRect();
     const midX = rect.left + rect.width / 2;
     const clientX = typeof e.clientX === 'number' ? e.clientX : undefined;
-    const insertIndex = (clientX !== undefined && rect.width > 0)
-      ? (clientX < midX ? index : index + 1)
-      : index;
+    const isLeftHalf = clientX !== undefined && rect.width > 0 ? clientX < midX : true;
+    const active = resolveActiveTopologySource();
+    const insertIndex = computeHorizontalInsertIndex(lane, index, isLeftHalf, active.id, active.sourceLane);
+
+    if (insertIndex === null) {
+      if (dropTarget !== null) setDropTarget(null);
+      return;
+    }
     if (!dropTarget || dropTarget.lane !== lane || dropTarget.targetIndex !== insertIndex) {
       setDropTarget({ lane, targetIndex: insertIndex });
     }
+  };
+
+  const computeLaneHorizontalGapIndex = (
+    containerEl: HTMLElement,
+    lane: 'laneA' | 'laneB',
+    clientX: number,
+    activeId?: string,
+    activeSourceLane?: 'laneA' | 'laneB' | 'staged'
+  ): number | null => {
+    const order = lane === 'laneA' ? laneAOrder : laneBOrder;
+    const nodes = Array.from(containerEl.querySelectorAll<HTMLElement>(`[data-effect-lane="${lane}"]`));
+    if (nodes.length === 0) return 0;
+    if (typeof clientX !== 'number' || !Number.isFinite(clientX)) return order.length;
+
+    let anyMeasured = false;
+    let rawIdx = nodes.length;
+    for (let i = 0; i < nodes.length; i++) {
+      const rect = nodes[i].getBoundingClientRect();
+      if (rect.width > 0) {
+        anyMeasured = true;
+        if (clientX < rect.left + rect.width / 2) {
+          rawIdx = i;
+          break;
+        }
+      }
+    }
+    if (!anyMeasured) return order.length;
+
+    if (activeId && activeSourceLane === lane) {
+      const sourceIndex = order.indexOf(activeId);
+      if (sourceIndex !== -1 && (rawIdx === sourceIndex || rawIdx === sourceIndex + 1)) {
+        return null;
+      }
+    }
+    return rawIdx;
   };
 
   const handleLaneContainerDragOver = (e: React.DragEvent, lane: 'laneA' | 'laneB', totalCount: number) => {
@@ -483,8 +595,28 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
     if (e.dataTransfer) {
       e.dataTransfer.dropEffect = 'move';
     }
-    if (!dropTarget || dropTarget.lane !== lane) {
-      setDropTarget({ lane, targetIndex: totalCount });
+    const active = resolveActiveTopologySource();
+    const computedIdx =
+      typeof e.clientX === 'number'
+        ? computeLaneHorizontalGapIndex(e.currentTarget as HTMLElement, lane, e.clientX, active.id, active.sourceLane)
+        : totalCount;
+    if (computedIdx === null) {
+      if (dropTarget?.lane === lane) setDropTarget(null);
+    } else if (!dropTarget || dropTarget.lane !== lane || dropTarget.targetIndex !== computedIdx) {
+      setDropTarget({ lane, targetIndex: computedIdx });
+    }
+  };
+
+  const handleLaneContainerDragLeave = (lane: 'laneA' | 'laneB') => (e: React.DragEvent) => {
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+        return;
+      }
+    }
+    if (dropTarget?.lane === lane) {
+      setDropTarget(null);
     }
   };
 
@@ -493,62 +625,109 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
     e.stopPropagation();
 
     let effectId = draggedItem?.id;
-    let sourceLane = draggedItem?.sourceLane;
+    let sourceLane: 'laneA' | 'laneB' | 'staged' | undefined = draggedItem?.sourceLane;
 
-    if (!effectId) {
-      try {
-        const raw = e.dataTransfer.getData('text/plain');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed.id) {
-            effectId = parsed.id;
-            sourceLane = parsed.sourceLane;
+    try {
+      const raw = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain');
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const obj = parsed as Record<string, unknown>;
+          const parsedId =
+            typeof obj.effectId === 'string'
+              ? obj.effectId
+              : typeof obj.id === 'string'
+                ? obj.id
+                : undefined;
+          const parsedLane =
+            obj.lane === 'laneA' || obj.lane === 'laneB' || obj.lane === 'staged'
+              ? obj.lane
+              : obj.sourceLane === 'laneA' || obj.sourceLane === 'laneB' || obj.sourceLane === 'staged'
+                ? obj.sourceLane
+                : undefined;
+          if (!effectId && parsedId) {
+            effectId = parsedId;
+            sourceLane = parsedLane;
           }
         }
-      } catch {
-        // fallback
       }
+    } catch {
+      // fallback
     }
 
-    if (!effectId) {
+    if (!effectId && controlledDraggingItem?.kind === 'effect') {
+      effectId = controlledDraggingItem.effectId;
+      sourceLane = controlledDraggingItem.lane;
+    }
+
+    const resetDropState = () => {
+      isDraggingRef.current = false;
       setDraggedItem(null);
       setDropTarget(null);
+      onDragModuleChange?.(null);
+    };
+
+    if (!effectId || !isValidEffectInstanceId(effectId)) {
+      resetDropState();
       return;
     }
 
-    const effectiveSourceLane = sourceLane || (laneAOrder.includes(effectId) ? 'laneA' : 'laneB');
+    const effectiveSourceLane: 'laneA' | 'laneB' | 'staged' =
+      sourceLane || (laneAOrder.includes(effectId) ? 'laneA' : laneBOrder.includes(effectId) ? 'laneB' : 'staged');
     const targetIndex = dropTarget && dropTarget.lane === targetLane ? dropTarget.targetIndex : fallbackIndex;
 
+    if (effectiveSourceLane === 'staged') {
+      if (validateUnstageEffectToLane(effectId, targetLane, laneAOrder, laneBOrder).allowed) {
+        onUnstageEffect?.(effectId, targetLane, targetIndex);
+      }
+      resetDropState();
+      return;
+    }
+
+    const sourceOrder = effectiveSourceLane === 'laneA' ? laneAOrder : laneBOrder;
+    if (!sourceOrder.includes(effectId)) {
+      resetDropState();
+      return;
+    }
+
     if (effectiveSourceLane === targetLane) {
-      // Reorder within the same bus lane
-      const currentOrder = targetLane === 'laneA' ? [...laneAOrder] : [...laneBOrder];
+      const currentOrder = [...sourceOrder];
       const oldIndex = currentOrder.indexOf(effectId);
       if (oldIndex !== -1) {
         currentOrder.splice(oldIndex, 1);
         const insertAt = targetIndex > oldIndex ? targetIndex - 1 : targetIndex;
         const clampedIndex = Math.max(0, Math.min(insertAt, currentOrder.length));
-        currentOrder.splice(clampedIndex, 0, effectId);
-        if (onLaneReorder) {
-          onLaneReorder(targetLane, currentOrder);
-        } else if (targetLane === 'laneA' && onReorderEffects) {
-          onReorderEffects(currentOrder);
+        if (clampedIndex !== oldIndex) {
+          currentOrder.splice(clampedIndex, 0, effectId);
+          if (onLaneReorder) {
+            onLaneReorder(targetLane, currentOrder);
+          } else if (targetLane === 'laneA' && onReorderEffects) {
+            onReorderEffects(currentOrder);
+          }
         }
       }
     } else {
-      // Cross-bus migration (AudioEngine 3ms zero-click ducking + topological reorder)
-      if (onMoveEffectBetweenLanes) {
-        onMoveEffectBetweenLanes(effectId, effectiveSourceLane, targetLane);
-      }
-      if (onLaneReorder) {
-        const targetList = (targetLane === 'laneA' ? [...laneAOrder] : [...laneBOrder]).filter(id => id !== effectId);
-        const clampedIndex = Math.max(0, Math.min(targetIndex, targetList.length));
-        targetList.splice(clampedIndex, 0, effectId);
-        onLaneReorder(targetLane, targetList);
+      const moveValidation = validateMoveEffectBetweenLanes(
+        effectId,
+        effectiveSourceLane,
+        targetLane,
+        laneAOrder,
+        laneBOrder
+      );
+      if (moveValidation.allowed) {
+        if (onMoveEffectBetweenLanes) {
+          onMoveEffectBetweenLanes(effectId, effectiveSourceLane, targetLane);
+        }
+        if (onLaneReorder) {
+          const targetList = (targetLane === 'laneA' ? [...laneAOrder] : [...laneBOrder]).filter(id => id !== effectId);
+          const clampedIndex = Math.max(0, Math.min(targetIndex, targetList.length));
+          targetList.splice(clampedIndex, 0, effectId);
+          onLaneReorder(targetLane, targetList);
+        }
       }
     }
 
-    setDraggedItem(null);
-    setDropTarget(null);
+    resetDropState();
   };
 
   const getModuleParams = (targetId: string, type: EffectModuleType): any => {
@@ -681,7 +860,7 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
         draggable={true}
         data-effect-id={id}
         data-effect-lane={lane ?? 'laneA'}
-        onDragStart={(e) => handleDragStart(e, id, lane || 'laneA')}
+        onDragStart={(e) => handleDragStart(e, id, lane || 'laneA', readableTitle)}
         onDragEnd={handleDragEnd}
         onDragOver={(e) => handleCardDragOver(e, lane || 'laneA', index)}
         onDrop={(e) => handleCommitDrop(e, lane || 'laneA', index)}
@@ -689,7 +868,7 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
         onPointerMove={handleEffectPointerMove}
         onPointerUp={handleEffectPointerUp}
         onPointerCancel={handleEffectPointerCancel}
-        className={`group relative flex flex-col justify-between p-1.5 rounded-lg border text-[9px] font-mono h-14 min-w-[76px] sm:min-w-[84px] flex-1 max-w-[130px] transition-all cursor-grab active:cursor-grabbing select-none touch-none ${getNodeClass(active, isDraggingThis)}`}
+        className={`group relative flex flex-col justify-between p-1.5 rounded-lg border text-[9px] font-mono h-14 w-full transition-colors cursor-grab active:cursor-grabbing select-none touch-none ${getNodeClass(active, isDraggingThis)}`}
       >
         {/* Top Header Bar */}
         <div className="flex items-center justify-between pointer-events-none">
@@ -952,6 +1131,7 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
                 <div
                   data-lane-drop="laneA"
                   onDragOver={(e) => handleLaneContainerDragOver(e, 'laneA', laneAOrder.length)}
+                  onDragLeave={handleLaneContainerDragLeave('laneA')}
                   onDrop={(e) => handleCommitDrop(e, 'laneA', laneAOrder.length)}
                   className={`flex items-stretch gap-1.5 p-1.5 rounded-lg border min-h-[66px] transition-colors min-w-0 ${
                     isDark ? 'border-sky-900/30 bg-sky-950/10' : 'border-sky-200/80 bg-sky-50/50'
@@ -985,25 +1165,32 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
                   ) : (
                     <div className="flex flex-wrap items-center gap-1.5 flex-1 py-0.5 min-w-0">
                       {laneAOrder.map((id, index) => {
-                        const isInsertHere = dropTarget?.lane === 'laneA' && dropTarget?.targetIndex === index;
+                        const isInsertBefore = dropTarget?.lane === 'laneA' && dropTarget?.targetIndex === index;
+                        const isInsertAfterTail =
+                          index === laneAOrder.length - 1 &&
+                          dropTarget?.lane === 'laneA' &&
+                          dropTarget?.targetIndex === laneAOrder.length;
                         return (
-                          <React.Fragment key={`laneA-node-${id}`}>
-                            {isInsertHere && (
+                          <div
+                            key={`laneA-node-${id}`}
+                            className="relative flex-1 min-w-[76px] sm:min-w-[84px] max-w-[130px] flex"
+                          >
+                            {isInsertBefore && (
                               <div
                                 key={`laneA-indicator-${index}`}
-                                className="w-1 h-12 -mx-0.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#38bdf8] animate-pulse shrink-0 z-10 self-center"
+                                className="absolute -left-[5px] top-1/2 -translate-y-1/2 w-1 h-12 rounded-full bg-cyan-400 shadow-[0_0_10px_#38bdf8] pointer-events-none z-20"
                               />
                             )}
                             {renderEffectNode(id, index, 'laneA', laneAOrder.length)}
-                          </React.Fragment>
+                            {isInsertAfterTail && (
+                              <div
+                                key="laneA-indicator-tail"
+                                className="absolute -right-[5px] top-1/2 -translate-y-1/2 w-1 h-12 rounded-full bg-cyan-400 shadow-[0_0_10px_#38bdf8] pointer-events-none z-20"
+                              />
+                            )}
+                          </div>
                         );
                       })}
-                      {dropTarget?.lane === 'laneA' && dropTarget?.targetIndex === laneAOrder.length && (
-                        <div
-                          key="laneA-indicator-tail"
-                          className="w-1 h-12 -mx-0.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#38bdf8] animate-pulse shrink-0 z-10 self-center"
-                        />
-                      )}
                     </div>
                   )}
                 </div>
@@ -1014,6 +1201,7 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
                 <div
                   data-lane-drop="laneB"
                   onDragOver={(e) => handleLaneContainerDragOver(e, 'laneB', laneBOrder.length)}
+                  onDragLeave={handleLaneContainerDragLeave('laneB')}
                   onDrop={(e) => handleCommitDrop(e, 'laneB', laneBOrder.length)}
                   className={`flex items-stretch gap-1.5 p-1.5 rounded-lg border min-h-[66px] transition-colors min-w-0 ${
                     isDark ? 'border-teal-900/30 bg-teal-950/10' : 'border-teal-200/80 bg-teal-50/50'
@@ -1047,25 +1235,32 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
                   ) : (
                     <div className="flex flex-wrap items-center gap-1.5 flex-1 py-0.5 min-w-0">
                       {laneBOrder.map((id, index) => {
-                        const isInsertHere = dropTarget?.lane === 'laneB' && dropTarget?.targetIndex === index;
+                        const isInsertBefore = dropTarget?.lane === 'laneB' && dropTarget?.targetIndex === index;
+                        const isInsertAfterTail =
+                          index === laneBOrder.length - 1 &&
+                          dropTarget?.lane === 'laneB' &&
+                          dropTarget?.targetIndex === laneBOrder.length;
                         return (
-                          <React.Fragment key={`laneB-node-${id}`}>
-                            {isInsertHere && (
+                          <div
+                            key={`laneB-node-${id}`}
+                            className="relative flex-1 min-w-[76px] sm:min-w-[84px] max-w-[130px] flex"
+                          >
+                            {isInsertBefore && (
                               <div
                                 key={`laneB-indicator-${index}`}
-                                className="w-1 h-12 -mx-0.5 rounded-full bg-teal-400 shadow-[0_0_10px_#2dd4bf] animate-pulse shrink-0 z-10 self-center"
+                                className="absolute -left-[5px] top-1/2 -translate-y-1/2 w-1 h-12 rounded-full bg-teal-400 shadow-[0_0_10px_#2dd4bf] pointer-events-none z-20"
                               />
                             )}
                             {renderEffectNode(id, index, 'laneB', laneBOrder.length)}
-                          </React.Fragment>
+                            {isInsertAfterTail && (
+                              <div
+                                key="laneB-indicator-tail"
+                                className="absolute -right-[5px] top-1/2 -translate-y-1/2 w-1 h-12 rounded-full bg-teal-400 shadow-[0_0_10px_#2dd4bf] pointer-events-none z-20"
+                              />
+                            )}
+                          </div>
                         );
                       })}
-                      {dropTarget?.lane === 'laneB' && dropTarget?.targetIndex === laneBOrder.length && (
-                        <div
-                          key="laneB-indicator-tail"
-                          className="w-1 h-12 -mx-0.5 rounded-full bg-teal-400 shadow-[0_0_10px_#2dd4bf] animate-pulse shrink-0 z-10 self-center"
-                        />
-                      )}
                     </div>
                   )}
                 </div>
@@ -1164,7 +1359,14 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
           );
         })() : (
           <div className="md:col-span-8 flex flex-wrap items-center gap-1.5 py-1 min-w-0">
-            {singleLaneOrder.map((id, index) => renderEffectNode(id, index))}
+            {singleLaneOrder.map((id, index) => (
+              <div
+                key={`single-node-${id}`}
+                className="relative flex-1 min-w-[76px] sm:min-w-[84px] max-w-[130px] flex"
+              >
+                {renderEffectNode(id, index)}
+              </div>
+            ))}
 
             {/* Master Output */}
             <div

@@ -148,8 +148,12 @@ export interface EffectRackCardProps {
   onDragOverCard: (effectId: string, lane: 'laneA' | 'laneB', index: number) => (e: React.DragEvent) => void;
   onDragLeaveCard: (effectId: string) => (e: React.DragEvent) => void;
   onDropOnCard: (targetEffectId: string, targetLane: 'laneA' | 'laneB', fallbackIndex: number) => (e: React.DragEvent) => void;
-  onTapLiftEffect: (effectId: string, lane: 'laneA' | 'laneB', effectName: string) => (e: React.MouseEvent) => void;
-  onTapPlaceOnCard: (targetLane: 'laneA' | 'laneB', fallbackIndex: number) => (e: React.MouseEvent) => void;
+  onHeaderPointerDown?: (effectId: string, lane: 'laneA' | 'laneB', effectName: string) => (e: React.PointerEvent<HTMLDivElement>) => void;
+  onHeaderPointerMove?: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onHeaderPointerUp?: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onHeaderPointerCancel?: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onTapLiftEffect?: (effectId: string, lane: 'laneA' | 'laneB', effectName: string) => (e: React.MouseEvent) => void;
+  onTapPlaceOnCard?: (targetLane: 'laneA' | 'laneB', fallbackIndex: number) => (e: React.MouseEvent) => void;
 }
 
 interface EffectCardShellProps {
@@ -181,8 +185,10 @@ interface EffectCardShellProps {
   onDragOverCard: (effectId: string, lane: 'laneA' | 'laneB', index: number) => (e: React.DragEvent) => void;
   onDragLeaveCard: (effectId: string) => (e: React.DragEvent) => void;
   onDropOnCard: (targetEffectId: string, targetLane: 'laneA' | 'laneB', fallbackIndex: number) => (e: React.DragEvent) => void;
-  onTapLiftEffect: (effectId: string, lane: 'laneA' | 'laneB', effectName: string) => (e: React.MouseEvent) => void;
-  onTapPlaceOnCard: (targetLane: 'laneA' | 'laneB', fallbackIndex: number) => (e: React.MouseEvent) => void;
+  onHeaderPointerDown?: (effectId: string, lane: 'laneA' | 'laneB', effectName: string) => (e: React.PointerEvent<HTMLDivElement>) => void;
+  onHeaderPointerMove?: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onHeaderPointerUp?: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onHeaderPointerCancel?: (e: React.PointerEvent<HTMLDivElement>) => void;
   children: React.ReactNode;
 }
 
@@ -215,8 +221,10 @@ const EffectCardShell: React.FC<EffectCardShellProps> = ({
   onDragOverCard,
   onDragLeaveCard,
   onDropOnCard,
-  onTapLiftEffect,
-  onTapPlaceOnCard,
+  onHeaderPointerDown,
+  onHeaderPointerMove,
+  onHeaderPointerUp,
+  onHeaderPointerCancel,
   children
 }) => {
   const cardContainerClass = isDark
@@ -253,20 +261,22 @@ const EffectCardShell: React.FC<EffectCardShellProps> = ({
       onDragOver={onDragOverCard(effectId, lane, slotIndex)}
       onDragLeave={onDragLeaveCard(effectId)}
       onDrop={onDropOnCard(effectId, lane, slotIndex)}
-      onClick={onTapPlaceOnCard(lane, slotIndex)}
-      className={`relative rounded-lg border p-3 transition-all duration-150 ${cardContainerClass} ${
+      className={`relative rounded-lg border p-3 transition-colors duration-150 ${cardContainerClass} ${
         isBypass ? 'opacity-40' : 'opacity-100'
       } ${dragOverEffectId === effectId ? 'ring-2 ring-sky-400/80 border-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]' : ''} ${
-        draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
+        draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60' : ''
       }`}
     >
       <div
         draggable={true}
         onDragStart={onDragStart(effectId, lane, dragName)}
         onDragEnd={onDragEnd}
-        onClick={onTapLiftEffect(effectId, lane, dragName)}
+        onPointerDown={onHeaderPointerDown?.(effectId, lane, dragName)}
+        onPointerMove={onHeaderPointerMove}
+        onPointerUp={onHeaderPointerUp}
+        onPointerCancel={onHeaderPointerCancel}
         title="拖拽重排或跨总线"
-        className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
+        className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none touch-pan-y hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
       >
         <div className="flex items-center gap-2 min-w-0">
           {icon}
@@ -285,7 +295,15 @@ const EffectCardShell: React.FC<EffectCardShellProps> = ({
           )}
         </div>
 
-        <div className={`flex items-center ${controlsClassName}`} onMouseDown={e => e.stopPropagation()}>
+        <div
+          className={`flex items-center ${controlsClassName}`}
+          draggable={false}
+          onDragStart={e => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onMouseDown={e => e.stopPropagation()}
+        >
           <div className="flex items-center gap-1 font-mono text-[9px]">
             {/* Hidden fallback button for accessibility and automated test compatibility */}
             <button
@@ -353,8 +371,10 @@ export const EffectRackCard: React.FC<EffectRackCardProps> = ({
   onDragOverCard,
   onDragLeaveCard,
   onDropOnCard,
-  onTapLiftEffect,
-  onTapPlaceOnCard
+  onHeaderPointerDown,
+  onHeaderPointerMove,
+  onHeaderPointerUp,
+  onHeaderPointerCancel
 }) => {
   const baseType = getEffectModuleType(effectId);
   const instanceSuffix = effectId.includes('_') ? ` #${effectId.split('_')[1]}` : '';
@@ -406,8 +426,10 @@ export const EffectRackCard: React.FC<EffectRackCardProps> = ({
     onDragOverCard,
     onDragLeaveCard,
     onDropOnCard,
-    onTapLiftEffect,
-    onTapPlaceOnCard
+    onHeaderPointerDown,
+    onHeaderPointerMove,
+    onHeaderPointerUp,
+    onHeaderPointerCancel
   };
 
   switch (baseType) {

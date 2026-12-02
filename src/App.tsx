@@ -119,11 +119,13 @@ import {
   getDefaultEffectParams,
   getSoundSourceType,
   generateNextSourceInstanceId,
+  isValidEffectInstanceId,
+  validateMoveEffectBetweenLanes,
+  validateUnstageEffectToLane,
   EFFECT_MODULE_RULES
 } from './types/audio';
 import { DEFAULT_MODULATION_ROUTES } from './ui/components/deck/HardwareDeck';
 import { useBackDismiss, useModalDialog } from './ui/hooks/useModalDialog';
-import { IS_TOUCH_DEVICE } from './ui/hooks/touchDevice';
 import { getPerformanceBudget, capDpr, isMobileRuntime } from './performance/budget';
 
 const INITIAL_SNAPSHOT: BreathClockSnapshot = {
@@ -142,6 +144,47 @@ export type DraggingModule =
   | null;
 
 const BASE_SOURCE_IDS: readonly string[] = ['oscA', 'granular', 'oscB', 'drone', 'ambient'];
+
+function parseDragModuleFromEvent(e: React.DragEvent): DraggingModule {
+  try {
+    const raw = e.dataTransfer?.getData('application/json') || e.dataTransfer?.getData('text/plain');
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    const obj = parsed as Record<string, unknown>;
+    if (
+      obj.kind === 'effect' &&
+      typeof obj.effectId === 'string' &&
+      isValidEffectInstanceId(obj.effectId) &&
+      (obj.lane === 'laneA' || obj.lane === 'laneB' || obj.lane === 'staged')
+    ) {
+      return {
+        kind: 'effect',
+        effectId: obj.effectId,
+        lane: obj.lane,
+        effectName: typeof obj.effectName === 'string' ? obj.effectName : obj.effectId
+      };
+    }
+    if (
+      obj.kind === 'source' &&
+      typeof obj.sourceId === 'string' &&
+      /^[a-zA-Z]+(?:_[1-9][0-9]*)?$/.test(obj.sourceId) &&
+      BASE_SOURCE_IDS.includes(obj.sourceId.replace(/_[0-9]+$/, '')) &&
+      typeof obj.sourceType === 'string' &&
+      BASE_SOURCE_IDS.includes(obj.sourceType)
+    ) {
+      return {
+        kind: 'source',
+        sourceId: obj.sourceId,
+        sourceType: obj.sourceType as SoundSourceType,
+        sourceName: typeof obj.sourceName === 'string' ? obj.sourceName : obj.sourceId
+      };
+    }
+  } catch {
+    // Ignore unparseable drag payloads
+  }
+  return null;
+}
 
 function normalizePresetForApp(preset: SoundPreset) {
   const migrated = migratePreset(preset);
@@ -433,19 +476,36 @@ function SynhaleApp(): React.JSX.Element {
     return () => window.removeEventListener('contextmenu', handleContextMenu);
   }, []);
 
-  // Defensive global safety net: ensure dragging state is cleared on dragend or drop
+  // Defensive global safety net: clear dragging state on dragend, drop, blur, Escape, or deck close
   useEffect(() => {
     const handleGlobalDragEnd = () => {
       setDraggingModule(null);
       setHoveredHudBay(null);
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDraggingModule(null);
+        setHoveredHudBay(null);
+      }
+    };
     window.addEventListener('dragend', handleGlobalDragEnd);
     window.addEventListener('drop', handleGlobalDragEnd);
+    window.addEventListener('blur', handleGlobalDragEnd);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('dragend', handleGlobalDragEnd);
       window.removeEventListener('drop', handleGlobalDragEnd);
+      window.removeEventListener('blur', handleGlobalDragEnd);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isDeckOpen) {
+      setDraggingModule(null);
+      setHoveredHudBay(null);
+    }
+  }, [isDeckOpen]);
 
   // Keep refs in sync
   isDarkRef.current = isDark;
@@ -1098,31 +1158,52 @@ function SynhaleApp(): React.JSX.Element {
 
   const handleLaneReorder = useCallback((lane: 'laneA' | 'laneB', newOrder: string[]) => {
     if (lane === 'laneA') {
-      setLaneAOrder(newOrder);
-      laneAOrderRef.current = newOrder;
-      setEffects(prev => ({ ...prev, laneAOrder: newOrder }));
+      const dedupedA = Array.from(new Set(newOrder));
+      const nextB = laneBOrderRef.current.filter(id => !dedupedA.includes(id));
+      const bChanged = nextB.length !== laneBOrderRef.current.length;
+      laneAOrderRef.current = dedupedA;
+      setLaneAOrder(dedupedA);
+      if (bChanged) {
+        laneBOrderRef.current = nextB;
+        setLaneBOrder(nextB);
+      }
+      setEffects(prev => ({ ...prev, laneAOrder: dedupedA, laneBOrder: laneBOrderRef.current }));
       if (audioEngineRef.current?.reorderLaneEffects) {
-        audioEngineRef.current.reorderLaneEffects('laneA', newOrder);
+        audioEngineRef.current.reorderLaneEffects('laneA', dedupedA);
       }
     } else {
-      setLaneBOrder(newOrder);
-      laneBOrderRef.current = newOrder;
-      setEffects(prev => ({ ...prev, laneBOrder: newOrder }));
+      const dedupedB = Array.from(new Set(newOrder));
+      const nextA = laneAOrderRef.current.filter(id => !dedupedB.includes(id));
+      const aChanged = nextA.length !== laneAOrderRef.current.length;
+      laneBOrderRef.current = dedupedB;
+      setLaneBOrder(dedupedB);
+      if (aChanged) {
+        laneAOrderRef.current = nextA;
+        setLaneAOrder(nextA);
+      }
+      setEffects(prev => ({ ...prev, laneAOrder: laneAOrderRef.current, laneBOrder: dedupedB }));
       if (audioEngineRef.current?.reorderLaneEffects) {
-        audioEngineRef.current.reorderLaneEffects('laneB', newOrder);
+        audioEngineRef.current.reorderLaneEffects('laneB', dedupedB);
       }
     }
   }, []);
 
   const handleMoveEffectBetweenLanes = useCallback((effectId: string, fromOrTarget: string, maybeTarget?: string) => {
     const targetLane: 'laneA' | 'laneB' = (maybeTarget || fromOrTarget) as 'laneA' | 'laneB';
-    // Compute nextA/nextB synchronously from ref state to avoid stale
-    // closure reads. Previous implementation captured nextA/nextB through
-    // setState updaters and then read them in setEffects(...) — that relied
-    // on updater call ordering and broke under React 18 batching / Strict
-    // Mode double-invoke semantics.
     const currentA = laneAOrderRef.current;
     const currentB = laneBOrderRef.current;
+    if (!currentA.includes(effectId) && !currentB.includes(effectId)) return;
+    const inferredSourceLane: 'laneA' | 'laneB' = currentA.includes(effectId)
+      ? 'laneA'
+      : currentB.includes(effectId)
+        ? 'laneB'
+        : (fromOrTarget === 'laneA' || fromOrTarget === 'laneB' ? fromOrTarget : targetLane);
+    const validation = validateMoveEffectBetweenLanes(effectId, inferredSourceLane, targetLane, currentA, currentB);
+    if (!validation.allowed) {
+      setOperationError(validation.reason || '目标总线已达该模块上限');
+      return;
+    }
+
     let nextA: string[];
     let nextB: string[];
     if (targetLane === 'laneA') {
@@ -1195,6 +1276,14 @@ function SynhaleApp(): React.JSX.Element {
   }, []);
 
   const handleStageEffect = useCallback((effectId: string, fromLane: 'laneA' | 'laneB' | 'staged') => {
+    const isPresentOnSource =
+      fromLane === 'laneA'
+        ? laneAOrderRef.current.includes(effectId)
+        : fromLane === 'laneB'
+          ? laneBOrderRef.current.includes(effectId)
+          : false;
+    if (!isPresentOnSource || !isValidEffectInstanceId(effectId)) return;
+
     if (fromLane === 'laneA') {
       const nextA = laneAOrderRef.current.filter(id => id !== effectId);
       laneAOrderRef.current = nextA;
@@ -1256,6 +1345,18 @@ function SynhaleApp(): React.JSX.Element {
   }, []);
 
   const handleUnstageEffect = useCallback((effectId: string, targetLane: 'laneA' | 'laneB', targetIndex?: number) => {
+    if (!stagedEffectIdsRef.current.includes(effectId)) return;
+    const validation = validateUnstageEffectToLane(
+      effectId,
+      targetLane,
+      laneAOrderRef.current,
+      laneBOrderRef.current
+    );
+    if (!validation.allowed) {
+      setOperationError(validation.reason || '目标轨已达此模块上限');
+      setDraggingModule(null);
+      return;
+    }
     const nextStaged = stagedEffectIdsRef.current.filter(id => id !== effectId);
     stagedEffectIdsRef.current = nextStaged;
     setStagedEffectIds(nextStaged);
@@ -2267,22 +2368,20 @@ function SynhaleApp(): React.JSX.Element {
                   <>
                     {/* Source Bay 1: Drop to Duplicate */}
                     <div
+                      data-hud-drop-bay="duplicate"
                       onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setHoveredHudBay('duplicate'); }}
-                      onDragLeave={() => setHoveredHudBay(null)}
+                      onDragLeave={(e) => {
+                        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setHoveredHudBay(null);
+                      }}
                       onDrop={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
                         setHoveredHudBay(null);
-                        if (draggingModule && draggingModule.kind === 'source') {
-                          handleDuplicateSource(draggingModule.sourceId);
+                        const dropped = draggingModule ?? parseDragModuleFromEvent(e);
+                        if (dropped && dropped.kind === 'source') {
+                          handleDuplicateSource(dropped.sourceId);
                         }
-                      }}
-                      onClick={() => {
-                        if (!IS_TOUCH_DEVICE) return;
-                        if (draggingModule && draggingModule.kind === 'source') {
-                          handleDuplicateSource(draggingModule.sourceId);
-                          setDraggingModule(null);
-                        }
+                        setDraggingModule(null);
                       }}
                       className={`flex-1 h-full min-h-[50px] max-h-[64px] rounded-lg border-2 flex items-center justify-center gap-2.5 px-3 transition-all duration-200 backdrop-blur-md cursor-pointer ${
                         hoveredHudBay === 'duplicate'
@@ -2307,22 +2406,20 @@ function SynhaleApp(): React.JSX.Element {
 
                     {/* Source Bay 2: Drop to Delete */}
                     <div
+                      data-hud-drop-bay="delete"
                       onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setHoveredHudBay('delete'); }}
-                      onDragLeave={() => setHoveredHudBay(null)}
+                      onDragLeave={(e) => {
+                        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setHoveredHudBay(null);
+                      }}
                       onDrop={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
                         setHoveredHudBay(null);
-                        if (draggingModule && draggingModule.kind === 'source') {
-                          handleDeleteSource(draggingModule.sourceId);
+                        const dropped = draggingModule ?? parseDragModuleFromEvent(e);
+                        if (dropped && dropped.kind === 'source') {
+                          handleDeleteSource(dropped.sourceId);
                         }
-                      }}
-                      onClick={() => {
-                        if (!IS_TOUCH_DEVICE) return;
-                        if (draggingModule && draggingModule.kind === 'source') {
-                          handleDeleteSource(draggingModule.sourceId);
-                          setDraggingModule(null);
-                        }
+                        setDraggingModule(null);
                       }}
                       className={`flex-1 h-full min-h-[50px] max-h-[64px] rounded-lg border-2 flex items-center justify-center gap-2.5 px-3 transition-all duration-200 backdrop-blur-md cursor-pointer ${
                         hoveredHudBay === 'delete'
@@ -2349,31 +2446,24 @@ function SynhaleApp(): React.JSX.Element {
                   <>
                     {/* Effect Bay 1: Drop to Delete */}
                     <div
+                      data-hud-drop-bay="delete"
                       onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setHoveredHudBay('delete'); }}
-                      onDragLeave={() => setHoveredHudBay(null)}
+                      onDragLeave={(e) => {
+                        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setHoveredHudBay(null);
+                      }}
                       onDrop={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
                         setHoveredHudBay(null);
-                        if (draggingModule && draggingModule.kind === 'effect') {
-                          if (draggingModule.lane === 'staged') {
-                            handleDiscardStagedEffect(draggingModule.effectId);
+                        const dropped = draggingModule ?? parseDragModuleFromEvent(e);
+                        if (dropped && dropped.kind === 'effect') {
+                          if (dropped.lane === 'staged') {
+                            handleDiscardStagedEffect(dropped.effectId);
                           } else {
-                            handleRemoveEffectFromLane(draggingModule.lane, draggingModule.effectId);
+                            handleRemoveEffectFromLane(dropped.lane, dropped.effectId);
                           }
-                          setDraggingModule(null);
                         }
-                      }}
-                      onClick={() => {
-                        if (!IS_TOUCH_DEVICE) return;
-                        if (draggingModule && draggingModule.kind === 'effect') {
-                          if (draggingModule.lane === 'staged') {
-                            handleDiscardStagedEffect(draggingModule.effectId);
-                          } else {
-                            handleRemoveEffectFromLane(draggingModule.lane, draggingModule.effectId);
-                          }
-                          setDraggingModule(null);
-                        }
+                        setDraggingModule(null);
                       }}
                       className={`flex-1 h-full min-h-[50px] max-h-[64px] rounded-lg border-2 flex items-center justify-center gap-2.5 px-3 transition-all duration-200 backdrop-blur-md cursor-pointer ${
                         hoveredHudBay === 'delete'
@@ -2398,33 +2488,25 @@ function SynhaleApp(): React.JSX.Element {
 
                     {/* Effect Bay 2: Drop to Switch Bus */}
                     <div
+                      data-hud-drop-bay="switch"
                       onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setHoveredHudBay('switch'); }}
-                      onDragLeave={() => setHoveredHudBay(null)}
+                      onDragLeave={(e) => {
+                        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setHoveredHudBay(null);
+                      }}
                       onDrop={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
                         setHoveredHudBay(null);
-                        if (draggingModule && draggingModule.kind === 'effect') {
-                          if (draggingModule.lane === 'staged') {
-                            handleUnstageEffect(draggingModule.effectId, 'laneA');
+                        const dropped = draggingModule ?? parseDragModuleFromEvent(e);
+                        if (dropped && dropped.kind === 'effect') {
+                          if (dropped.lane === 'staged') {
+                            handleUnstageEffect(dropped.effectId, 'laneA');
                           } else {
-                            const targetLane = draggingModule.lane === 'laneA' ? 'laneB' : 'laneA';
-                            handleMoveEffectBetweenLanes(draggingModule.effectId, draggingModule.lane, targetLane);
-                            setDraggingModule(null);
+                            const targetLane = dropped.lane === 'laneA' ? 'laneB' : 'laneA';
+                            handleMoveEffectBetweenLanes(dropped.effectId, dropped.lane, targetLane);
                           }
                         }
-                      }}
-                      onClick={() => {
-                        if (!IS_TOUCH_DEVICE) return;
-                        if (draggingModule && draggingModule.kind === 'effect') {
-                          if (draggingModule.lane === 'staged') {
-                            handleUnstageEffect(draggingModule.effectId, 'laneA');
-                          } else {
-                            const targetLane = draggingModule.lane === 'laneA' ? 'laneB' : 'laneA';
-                            handleMoveEffectBetweenLanes(draggingModule.effectId, draggingModule.lane, targetLane);
-                            setDraggingModule(null);
-                          }
-                        }
+                        setDraggingModule(null);
                       }}
                       className={`flex-1 h-full min-h-[50px] max-h-[64px] rounded-lg border-2 flex items-center justify-center gap-2.5 px-3 transition-all duration-200 backdrop-blur-md cursor-pointer ${
                         hoveredHudBay === 'switch'
@@ -2449,22 +2531,20 @@ function SynhaleApp(): React.JSX.Element {
 
                     {/* Effect Bay 3: Drop to Stage Module (存放模块) */}
                     <div
+                      data-hud-drop-bay="stage"
                       onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setHoveredHudBay('stage'); }}
-                      onDragLeave={() => setHoveredHudBay(null)}
+                      onDragLeave={(e) => {
+                        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setHoveredHudBay(null);
+                      }}
                       onDrop={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
                         setHoveredHudBay(null);
-                        if (draggingModule && draggingModule.kind === 'effect') {
-                          handleStageEffect(draggingModule.effectId, draggingModule.lane);
+                        const dropped = draggingModule ?? parseDragModuleFromEvent(e);
+                        if (dropped && dropped.kind === 'effect') {
+                          handleStageEffect(dropped.effectId, dropped.lane);
                         }
-                      }}
-                      onClick={() => {
-                        if (!IS_TOUCH_DEVICE) return;
-                        if (draggingModule && draggingModule.kind === 'effect') {
-                          handleStageEffect(draggingModule.effectId, draggingModule.lane);
-                          setDraggingModule(null);
-                        }
+                        setDraggingModule(null);
                       }}
                       className={`flex-1 h-full min-h-[50px] max-h-[64px] rounded-lg border-2 flex items-center justify-center gap-2.5 px-3 transition-all duration-200 backdrop-blur-md cursor-pointer ${
                         hoveredHudBay === 'stage'
@@ -2492,26 +2572,23 @@ function SynhaleApp(): React.JSX.Element {
             ) : (stagedEffectIds.length > 0 || (draggingModule && draggingModule.kind === 'effect' && draggingModule.lane === 'staged')) ? (
               /* Staging Bay Active State: Stays mounted continuously during staged drag to avoid unmounting drag target */
               <div
+                data-hud-drop-bay="stage"
                 className="w-full max-w-4xl h-full flex items-center justify-between gap-3 py-1 animate-in fade-in duration-150"
                 onDragOver={(e) => {
-                  if (draggingModule && draggingModule.kind === 'effect' && (draggingModule.lane === 'laneA' || draggingModule.lane === 'laneB')) {
+                  const active = draggingModule ?? parseDragModuleFromEvent(e);
+                  if (active && active.kind === 'effect' && (active.lane === 'laneA' || active.lane === 'laneB')) {
                     e.preventDefault();
                     e.dataTransfer.dropEffect = 'move';
                   }
                 }}
                 onDrop={(e) => {
-                  if (draggingModule && draggingModule.kind === 'effect' && (draggingModule.lane === 'laneA' || draggingModule.lane === 'laneB')) {
+                  const dropped = draggingModule ?? parseDragModuleFromEvent(e);
+                  if (dropped && dropped.kind === 'effect' && (dropped.lane === 'laneA' || dropped.lane === 'laneB')) {
                     e.preventDefault();
                     e.stopPropagation();
-                    handleStageEffect(draggingModule.effectId, draggingModule.lane);
+                    handleStageEffect(dropped.effectId, dropped.lane);
                   }
-                }}
-                onClick={() => {
-                  if (!IS_TOUCH_DEVICE) return;
-                  if (draggingModule && draggingModule.kind === 'effect' && (draggingModule.lane === 'laneA' || draggingModule.lane === 'laneB')) {
-                    handleStageEffect(draggingModule.effectId, draggingModule.lane);
-                    setDraggingModule(null);
-                  }
+                  setDraggingModule(null);
                 }}
               >
                 <div
@@ -2542,6 +2619,10 @@ function SynhaleApp(): React.JSX.Element {
                           key={effId}
                           draggable={true}
                           onDragStart={(e) => {
+                            if ((e.target as HTMLElement)?.closest?.('button')) {
+                              e.preventDefault();
+                              return;
+                            }
                             const payload: DraggingModule = { kind: 'effect', effectId: effId, lane: 'staged', effectName: rule.name };
                             try {
                               e.dataTransfer.setData('application/json', JSON.stringify(payload));
@@ -2554,20 +2635,10 @@ function SynhaleApp(): React.JSX.Element {
                             setDraggingModule(null);
                             setHoveredHudBay(null);
                           }}
-                          onClick={(e) => {
-                            if (!IS_TOUCH_DEVICE) return;
-                            if ((e.target as HTMLElement).closest('button')) return;
-                            e.stopPropagation();
-                            if (draggingModule?.kind === 'effect' && draggingModule.effectId === effId) {
-                              setDraggingModule(null);
-                              return;
-                            }
-                            setDraggingModule({ kind: 'effect', effectId: effId, lane: 'staged', effectName: rule.name });
-                          }}
-                          title="拖回 BUS 或点击装载"
-                          className={`group flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-mono font-semibold cursor-grab active:cursor-grabbing select-none transition-all duration-150 ${
+                          title="拖回 BUS 装载"
+                          className={`group flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-mono font-semibold cursor-grab active:cursor-grabbing select-none transition-colors duration-150 ${
                             isThisDragging
-                              ? 'opacity-35 scale-95 border-dashed border-teal-400 ring-2 ring-teal-400/50 shadow-inner'
+                              ? 'opacity-35 border-dashed border-teal-400 ring-2 ring-teal-400/50 shadow-inner'
                               : isDark
                               ? 'border-teal-400/50 bg-teal-950/70 text-teal-200 hover:border-teal-300 hover:shadow-[0_0_12px_rgba(45,212,191,0.5)]'
                               : 'border-teal-400 bg-teal-50 text-teal-900 hover:bg-teal-100 hover:shadow-xs'
@@ -2579,7 +2650,15 @@ function SynhaleApp(): React.JSX.Element {
                           <span className="text-[10px] truncate max-w-[90px]">{rule.name}</span>
 
                           {/* Quick Mount / Discard Controls */}
-                          <div className="flex items-center gap-0.5 ml-1 opacity-70 group-hover:opacity-100 transition-opacity" onMouseDown={e => e.stopPropagation()}>
+                          <div
+                            className="flex items-center gap-0.5 ml-1 opacity-70 group-hover:opacity-100 transition-opacity"
+                            draggable={false}
+                            onDragStart={e => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }}
+                            onMouseDown={e => e.stopPropagation()}
+                          >
                             <button
                               type="button"
                               onClick={() => handleUnstageEffect(effId, 'laneA')}
@@ -2614,23 +2693,20 @@ function SynhaleApp(): React.JSX.Element {
                 {/* Staged Drag Trash Target Bay (Appears when dragging a staged module) */}
                 {draggingModule?.kind === 'effect' && draggingModule.lane === 'staged' && (
                   <div
+                    data-hud-drop-bay="delete"
                     onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setHoveredHudBay('delete'); }}
-                    onDragLeave={() => setHoveredHudBay(null)}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node)) setHoveredHudBay(null);
+                    }}
                     onDrop={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
                       setHoveredHudBay(null);
-                      if (draggingModule && draggingModule.kind === 'effect' && draggingModule.lane === 'staged') {
-                        handleDiscardStagedEffect(draggingModule.effectId);
-                        setDraggingModule(null);
+                      const dropped = draggingModule ?? parseDragModuleFromEvent(e);
+                      if (dropped && dropped.kind === 'effect' && dropped.lane === 'staged') {
+                        handleDiscardStagedEffect(dropped.effectId);
                       }
-                    }}
-                    onClick={() => {
-                      if (!IS_TOUCH_DEVICE) return;
-                      if (draggingModule && draggingModule.kind === 'effect' && draggingModule.lane === 'staged') {
-                        handleDiscardStagedEffect(draggingModule.effectId);
-                        setDraggingModule(null);
-                      }
+                      setDraggingModule(null);
                     }}
                     className={`h-full min-h-[46px] max-h-[56px] px-3.5 rounded-lg border-2 flex items-center gap-2 transition-all backdrop-blur-md cursor-pointer animate-in fade-in zoom-in-95 duration-150 ${
                       hoveredHudBay === 'delete'
@@ -2690,6 +2766,15 @@ function SynhaleApp(): React.JSX.Element {
           <div
             role="dialog"
             aria-label="声学调制台 · Console"
+            onDragOver={(e) => {
+              if (!draggingModule) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (e.clientY < rect.top + 56) {
+                e.currentTarget.scrollTop -= 14;
+              } else if (e.clientY > rect.bottom - 56) {
+                e.currentTarget.scrollTop += 14;
+              }
+            }}
             style={{ backgroundColor: 'var(--synhale-panel-bg)' }}
             className={`synhale-deck-scope fixed inset-x-0 bottom-0 h-[85vh] max-h-[85vh] overflow-y-auto max-md:h-[85dvh] max-md:max-h-[85dvh] z-30 p-4 border-t shadow-2xl backdrop-blur-xl transition-all duration-300 ${
               isDark
@@ -2780,6 +2865,7 @@ function SynhaleApp(): React.JSX.Element {
                 draggingItem={draggingModule}
                 onDragModuleChange={setDraggingModule}
                 onUnstageEffect={handleUnstageEffect}
+                onStageEffect={handleStageEffect}
               />
               </div>
             </div>

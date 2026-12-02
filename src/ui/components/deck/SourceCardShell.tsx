@@ -126,7 +126,7 @@ export const SourceCardShell: React.FC<SourceCardShellProps> = ({
   draggingItem,
   onSourceRouteChange,
   onSourceDragStart,
-  onSourceTapLift,
+  onSourceTapLift: _onSourceTapLift,
   onDragEnd,
   onToggleBypass,
   headerExtra,
@@ -151,7 +151,7 @@ export const SourceCardShell: React.FC<SourceCardShellProps> = ({
       className={`relative rounded-lg border p-3 transition-opacity ${className} ${cardContainerClass} ${
         isBypass ? 'opacity-40' : 'opacity-100'
       } ${
-        draggingItem?.sourceId === sourceId ? 'opacity-30 border-dashed border-sky-400/60 scale-[0.99]' : ''
+        draggingItem?.sourceId === sourceId ? 'opacity-30 border-dashed border-sky-400/60' : ''
       }`}
     >
       {/* Strip Header */}
@@ -159,7 +159,6 @@ export const SourceCardShell: React.FC<SourceCardShellProps> = ({
         draggable={true}
         onDragStart={onSourceDragStart(sourceId, sourceType, `${typeName}${instanceSuffix}`)}
         onDragEnd={onDragEnd}
-        onClick={onSourceTapLift?.(sourceId, sourceType, `${typeName}${instanceSuffix}`)}
         title="拖至上方复制或删除"
         className={`flex items-center justify-between mb-3 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
       >
@@ -177,7 +176,15 @@ export const SourceCardShell: React.FC<SourceCardShellProps> = ({
           />
         </div>
 
-        <div className={`flex items-center ${headerControlsGapClass}`} onMouseDown={e => e.stopPropagation()}>
+        <div
+          className={`flex items-center ${headerControlsGapClass}`}
+          draggable={false}
+          onDragStart={e => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onMouseDown={e => e.stopPropagation()}
+        >
           <SourceRouteSelector
             sourceId={sourceId as SoundSourceId}
             sourceLabel={sourceLabel}

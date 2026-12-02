@@ -26,8 +26,10 @@ import {
   DEFAULT_LANE_A_ORDER,
   DEFAULT_LANE_B_ORDER,
   EffectModuleType,
+  isValidEffectInstanceId,
   validateAddEffectToLane,
   validateMoveEffectBetweenLanes,
+  validateUnstageEffectToLane,
   generateNextEffectInstanceId,
   SoundSourceType,
   getSoundSourceType
@@ -40,7 +42,6 @@ import {
   generateMultiFramePreviewSvgPath
 } from '../../../audio/dsp/wavetableData';
 import { useTheme } from '../../theme';
-import { IS_TOUCH_DEVICE } from '../../hooks/touchDevice';
 import { useBackDismiss } from '../../hooks/useModalDialog';
 import { Knob, ModulationCard } from '../knob';
 import { BipolarFader } from '../fader';
@@ -296,6 +297,7 @@ export interface HardwareDeckProps {
   activeSources?: string[];
   stagedEffectIds?: string[];
   onUnstageEffect?: (effectId: string, targetLane: 'laneA' | 'laneB', targetIndex?: number) => void;
+  onStageEffect?: (effectId: string, fromLane: 'laneA' | 'laneB' | 'staged') => void;
 }
 
 export const AVAILABLE_EFFECT_MODULES: {
@@ -346,7 +348,8 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
   draggingItem: controlledDraggingItem,
   activeSources: propsActiveSources,
   stagedEffectIds,
-  onUnstageEffect
+  onUnstageEffect,
+  onStageEffect
 }) => {
   const activeSources = propsActiveSources ?? ['oscA', 'granular', 'oscB', 'drone', 'ambient'];
 
@@ -765,10 +768,10 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
   };
 
   const isEffectDragPayload = (obj: unknown): obj is EffectDragPayload => {
-    if (typeof obj !== 'object' || obj === null) return false;
+    if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return false;
     const o = obj as Record<string, unknown>;
     if (o.kind !== 'effect') return false;
-    if (typeof o.effectId !== 'string' || o.effectId.length === 0) return false;
+    if (typeof o.effectId !== 'string' || !isValidEffectInstanceId(o.effectId)) return false;
     if (o.lane !== 'laneA' && o.lane !== 'laneB' && o.lane !== 'staged') return false;
     if (typeof o.effectName !== 'string') return false;
     return true;
@@ -785,60 +788,183 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     }
   };
 
+  // ---- 触屏按住并移动拖拽（上移至全局监听之前，确保 Escape / blur 可即时销毁定时器与 ghost DOM）----
+  const touchDragRef = useRef<{
+    pointerId: number;
+    effectId: string;
+    lane: 'laneA' | 'laneB';
+    effectName: string;
+    startX: number;
+    startY: number;
+    armed: boolean;
+    dragging: boolean;
+    ghostEl: HTMLElement | null;
+    lastHudBay: string | null;
+    lastSlotTarget: { lane: 'laneA' | 'laneB'; index: number; effectId: string | null } | null;
+  } | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTouchDrag = () => {
+    if (longPressTimerRef.current !== null) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    const st = touchDragRef.current;
+    if (st?.ghostEl && st.ghostEl.parentNode) {
+      st.ghostEl.parentNode.removeChild(st.ghostEl);
+    }
+    touchDragRef.current = null;
+  };
+
   const [internalDraggingItem, setInternalDraggingItem] = useState<InternalDraggingItem>(null);
   const draggingItem = controlledDraggingItem !== undefined ? controlledDraggingItem : internalDraggingItem;
   const [dragOverEffectId, setDragOverEffectId] = useState<string | null>(null);
   const [dragInsertion, setDragInsertion] = useState<{ lane: 'laneA' | 'laneB'; index: number } | null>(null);
+  const onDragModuleChangeRef = useRef(onDragModuleChange);
+  onDragModuleChangeRef.current = onDragModuleChange;
+  const isDraggingRef = useRef(false);
+
+  useEffect(() => {
+    isDraggingRef.current = Boolean(controlledDraggingItem || internalDraggingItem);
+  }, [controlledDraggingItem, internalDraggingItem]);
 
   useEffect(() => {
     if (controlledDraggingItem === null) {
       setInternalDraggingItem(null);
       setDragOverEffectId(null);
       setDragInsertion(null);
+      isDraggingRef.current = false;
     }
   }, [controlledDraggingItem]);
 
   useEffect(() => {
     const handleGlobalDragEnd = () => {
+      clearTouchDrag();
       setInternalDraggingItem(null);
       setDragOverEffectId(null);
       setDragInsertion(null);
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        onDragModuleChangeRef.current?.(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleGlobalDragEnd();
     };
     window.addEventListener('dragend', handleGlobalDragEnd);
     window.addEventListener('drop', handleGlobalDragEnd);
+    window.addEventListener('blur', handleGlobalDragEnd);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
+      clearTouchDrag();
       window.removeEventListener('dragend', handleGlobalDragEnd);
       window.removeEventListener('drop', handleGlobalDragEnd);
+      window.removeEventListener('blur', handleGlobalDragEnd);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 
   const handleDragStart = (effectId: string, lane: 'laneA' | 'laneB', effectName: string) => (e: React.DragEvent) => {
+    if ((e.target as HTMLElement)?.closest?.('button, input, select, textarea, a, [role="slider"]')) {
+      e.preventDefault();
+      return;
+    }
     const payload = { kind: 'effect', effectId, lane, effectName } as const;
     try {
       e.dataTransfer.setData('application/json', JSON.stringify(payload));
       e.dataTransfer.setData('text/plain', JSON.stringify(payload));
       e.dataTransfer.effectAllowed = 'move';
     } catch {}
+    isDraggingRef.current = true;
     setInternalDraggingItem(payload);
     onDragModuleChange?.(payload);
   };
 
   const handleSourceDragStart = (sourceId: string, sourceType: SoundSourceType, sourceName: string) => (e: React.DragEvent) => {
+    if ((e.target as HTMLElement)?.closest?.('button, input, select, textarea, a, [role="slider"]')) {
+      e.preventDefault();
+      return;
+    }
     const payload = { kind: 'source', sourceId, sourceType, sourceName } as const;
     try {
       e.dataTransfer.setData('application/json', JSON.stringify(payload));
       e.dataTransfer.setData('text/plain', JSON.stringify(payload));
       e.dataTransfer.effectAllowed = 'copyMove';
     } catch {}
+    isDraggingRef.current = true;
     setInternalDraggingItem(payload);
     onDragModuleChange?.(payload);
   };
 
   const handleDragEnd = () => {
+    isDraggingRef.current = false;
     setInternalDraggingItem(null);
     setDragOverEffectId(null);
     setDragInsertion(null);
     onDragModuleChange?.(null);
+  };
+
+  const computeCardInsertIndex = (
+    lane: 'laneA' | 'laneB',
+    slotIndex: number,
+    isTopHalf: boolean,
+    activeItem: EffectDragPayload | InternalDraggingItem
+  ): number | null => {
+    const order = lane === 'laneA' ? activeLaneAOrder : activeLaneBOrder;
+    const sourceIndex =
+      activeItem && activeItem.kind === 'effect' && activeItem.lane === lane
+        ? order.indexOf(activeItem.effectId)
+        : -1;
+    if (sourceIndex !== -1) {
+      if (slotIndex === sourceIndex) return null;
+      if (slotIndex === sourceIndex + 1) return slotIndex + 1;
+      if (slotIndex === sourceIndex - 1) return slotIndex;
+    }
+    return isTopHalf ? slotIndex : slotIndex + 1;
+  };
+
+  const computeDisplayRank = (lane: 'laneA' | 'laneB', insertIndex: number): number => {
+    const active = draggingItem ?? internalDraggingItem;
+    const order = lane === 'laneA' ? activeLaneAOrder : activeLaneBOrder;
+    const sourceIndex =
+      active && active.kind === 'effect' && active.lane === lane
+        ? order.indexOf(active.effectId)
+        : -1;
+    return sourceIndex !== -1 && insertIndex > sourceIndex ? insertIndex : insertIndex + 1;
+  };
+
+  const computeLaneGapInsertIndex = (
+    containerEl: HTMLElement,
+    lane: 'laneA' | 'laneB',
+    clientY: number,
+    activeItem: EffectDragPayload | InternalDraggingItem
+  ): number | null => {
+    const order = lane === 'laneA' ? activeLaneAOrder : activeLaneBOrder;
+    const slots = Array.from(containerEl.querySelectorAll<HTMLElement>(`[data-rack-slot-lane="${lane}"]`));
+    if (slots.length === 0) return 0;
+    if (typeof clientY !== 'number' || !Number.isFinite(clientY)) return order.length;
+
+    let anyMeasured = false;
+    let rawIdx = slots.length;
+    for (let i = 0; i < slots.length; i++) {
+      const rect = slots[i].getBoundingClientRect();
+      if (rect.height > 0) {
+        anyMeasured = true;
+        if (clientY < rect.top + rect.height / 2) {
+          rawIdx = i;
+          break;
+        }
+      }
+    }
+    if (!anyMeasured) return order.length;
+
+    if (activeItem && activeItem.kind === 'effect' && activeItem.lane === lane) {
+      const sourceIndex = order.indexOf(activeItem.effectId);
+      if (sourceIndex !== -1 && (rawIdx === sourceIndex || rawIdx === sourceIndex + 1)) {
+        return null;
+      }
+    }
+    return rawIdx;
   };
 
   const handleDragOverCard = (effectId: string, lane: 'laneA' | 'laneB', index: number) => (e: React.DragEvent) => {
@@ -849,14 +975,26 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     const hasHeight = rect && rect.height > 0;
     const midY = hasHeight ? rect.top + rect.height / 2 : 0;
     const clientY = typeof e.clientY === 'number' && !Number.isNaN(e.clientY) ? e.clientY : 0;
-    const insertIndex = hasHeight ? (clientY < midY ? index : index + 1) : index;
-    setDragInsertion({ lane, index: insertIndex });
+    const isTopHalf = hasHeight ? clientY < midY : true;
+    const active = draggingItem ?? internalDraggingItem;
+    const insertIndex = computeCardInsertIndex(lane, index, isTopHalf, active);
+
+    if (insertIndex === null) {
+      if (dragInsertion !== null) setDragInsertion(null);
+      if (dragOverEffectId !== null) setDragOverEffectId(null);
+      return;
+    }
+
+    if (!dragInsertion || dragInsertion.lane !== lane || dragInsertion.index !== insertIndex) {
+      setDragInsertion({ lane, index: insertIndex });
+    }
     if (dragOverEffectId !== effectId) {
       setDragOverEffectId(effectId);
     }
   };
 
   const handleDragLeaveCard = (effectId: string) => (e: React.DragEvent) => {
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
       if (dragOverEffectId === effectId) {
@@ -865,14 +1003,44 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     }
   };
 
+  const handleDragOverLane = (lane: 'laneA' | 'laneB') => (e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const active = draggingItem ?? internalDraggingItem;
+    const gapIdx = computeLaneGapInsertIndex(e.currentTarget as HTMLElement, lane, e.clientY, active);
+    if (gapIdx === null) {
+      if (dragInsertion?.lane === lane) setDragInsertion(null);
+    } else if (!dragInsertion || dragInsertion.lane !== lane || dragInsertion.index !== gapIdx) {
+      setDragInsertion({ lane, index: gapIdx });
+    }
+    if (dragOverEffectId !== null) {
+      setDragOverEffectId(null);
+    }
+  };
+
+  const handleDragLeaveLane = (lane: 'laneA' | 'laneB') => (e: React.DragEvent) => {
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+        return;
+      }
+    }
+    if (dragInsertion?.lane === lane) {
+      setDragInsertion(null);
+    }
+    setDragOverEffectId(null);
+  };
+
   const clearDragState = () => {
+    isDraggingRef.current = false;
     setDragOverEffectId(null);
     setDragInsertion(null);
     setInternalDraggingItem(null);
     onDragModuleChange?.(null);
   };
 
-  // ---- 放置核心（纯逻辑）：HTML5 drop 与触屏 tap-place 共用 ----
+  // ---- 放置核心（纯逻辑）：HTML5 拖放与触屏长按移动拖放共用 ----
 
   const resolveDropOnCard = (
     activeItem: EffectDragPayload | InternalDraggingItem,
@@ -883,25 +1051,33 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     if (activeItem.kind !== 'effect') return;
     const sourceEffectId = activeItem.effectId;
     const sourceLane = activeItem.lane;
-    if (!sourceEffectId || !sourceLane) return;
+    if (!sourceEffectId || !sourceLane || !isValidEffectInstanceId(sourceEffectId)) return;
 
     if (sourceLane === 'staged') {
+      if (stagedEffectIds !== undefined && !stagedEffectIds.includes(sourceEffectId)) return;
+      if (!validateUnstageEffectToLane(sourceEffectId, targetLane, activeLaneAOrder, activeLaneBOrder).allowed) {
+        return;
+      }
       onUnstageEffect?.(sourceEffectId, targetLane, targetIndex);
       return;
     }
 
+    const sourceOrder = sourceLane === 'laneA' ? activeLaneAOrder : activeLaneBOrder;
+    if (!sourceOrder.includes(sourceEffectId)) return;
+
     if (sourceLane === targetLane) {
-      // Reorder within same lane
-      const order = sourceLane === 'laneA' ? [...activeLaneAOrder] : [...activeLaneBOrder];
+      const order = [...sourceOrder];
       const sourceIndex = order.indexOf(sourceEffectId);
       if (sourceIndex !== -1) {
         order.splice(sourceIndex, 1);
         const finalIndex = targetIndex > sourceIndex ? targetIndex - 1 : targetIndex;
-        order.splice(Math.max(0, Math.min(order.length, finalIndex)), 0, sourceEffectId);
-        onLaneReorder?.(sourceLane, order);
+        const clamped = Math.max(0, Math.min(order.length, finalIndex));
+        if (clamped !== sourceIndex) {
+          order.splice(clamped, 0, sourceEffectId);
+          onLaneReorder?.(sourceLane, order);
+        }
       }
     } else {
-      // Cross-lane transfer into targetIndex
       const moveValidation = validateMoveEffectBetweenLanes(
         sourceEffectId,
         sourceLane,
@@ -926,16 +1102,23 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     if (activeItem.kind !== 'effect') return;
     const sourceEffectId = activeItem.effectId;
     const sourceLane = activeItem.lane;
-    if (!sourceEffectId || !sourceLane) return;
+    if (!sourceEffectId || !sourceLane || !isValidEffectInstanceId(sourceEffectId)) return;
 
     if (sourceLane === 'staged') {
+      if (stagedEffectIds !== undefined && !stagedEffectIds.includes(sourceEffectId)) return;
+      if (!validateUnstageEffectToLane(sourceEffectId, targetLane, activeLaneAOrder, activeLaneBOrder).allowed) {
+        return;
+      }
       const order = targetLane === 'laneA' ? activeLaneAOrder : activeLaneBOrder;
       onUnstageEffect?.(sourceEffectId, targetLane, order.length);
       return;
     }
 
+    const sourceOrder = sourceLane === 'laneA' ? activeLaneAOrder : activeLaneBOrder;
+    if (!sourceOrder.includes(sourceEffectId)) return;
+
     if (sourceLane === targetLane) {
-      const order = (sourceLane === 'laneA' ? [...activeLaneAOrder] : [...activeLaneBOrder]).filter(id => id !== sourceEffectId);
+      const order = sourceOrder.filter(id => id !== sourceEffectId);
       order.push(sourceEffectId);
       onLaneReorder?.(sourceLane, order);
     } else {
@@ -952,83 +1135,215 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     }
   };
 
-  const handleDropOnCard = (_targetEffectId: string, targetLane: 'laneA' | 'laneB', fallbackIndex: number) => (e: React.DragEvent) => {
+  const handleDropOnCard = (targetEffectId: string, targetLane: 'laneA' | 'laneB', fallbackIndex: number) => (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const targetIndex = (dragInsertion && dragInsertion.lane === targetLane) ? dragInsertion.index : fallbackIndex;
-
     const activeItem = parseEffectDragPayload(e) || draggingItem || internalDraggingItem;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const hasHeight = rect && rect.height > 0;
+    const isTopHalf = hasHeight ? e.clientY < rect.top + rect.height / 2 : true;
+    const computedIdx =
+      dragInsertion && dragInsertion.lane === targetLane
+        ? dragInsertion.index
+        : computeCardInsertIndex(targetLane, fallbackIndex, isTopHalf, activeItem);
 
     clearDragState();
-    resolveDropOnCard(activeItem, targetLane, targetIndex);
+    if (computedIdx !== null) {
+      resolveDropOnCard(activeItem, targetLane, computedIdx);
+    } else if (activeItem?.kind === 'effect' && activeItem.effectId !== targetEffectId) {
+      resolveDropOnCard(activeItem, targetLane, fallbackIndex);
+    }
   };
 
   const handleDropOnLane = (targetLane: 'laneA' | 'laneB') => (e: React.DragEvent) => {
     e.preventDefault();
-
     const activeItem = parseEffectDragPayload(e) || draggingItem || internalDraggingItem;
+    const gapIndex =
+      dragInsertion && dragInsertion.lane === targetLane
+        ? dragInsertion.index
+        : computeLaneGapInsertIndex(e.currentTarget as HTMLElement, targetLane, e.clientY, activeItem);
 
     clearDragState();
-    resolveDropOnLane(activeItem, targetLane);
+    if (gapIndex !== null) {
+      resolveDropOnCard(activeItem, targetLane, gapIndex);
+    } else if (activeItem?.kind === 'effect' && activeItem.lane !== targetLane) {
+      resolveDropOnLane(activeItem, targetLane);
+    }
   };
 
-  // ---- 触屏「点击托举 → 点击放置」交互 ----
-  // 触屏设备上 HTML5 Drag & Drop 不会触发（浏览器仅对鼠标派发 drag 事件），
-  // 因此以「点击卡片 header 托举 → 点击目标卡 / BUS 容器放置」替代拖拽。
-  // 桌面端（IS_TOUCH_DEVICE=false）以下 tap 处理器全部短路，原生拖放行为不变。
-  // 注意：window 级 dragend/drop 清理监听对 tap 交互不会触发，
-  // tap 状态依赖「再次点击同一模块取消」与「放置后清理」两个显式路径。
-
-  /** 点击效果卡 header 托举该模块；再次点击同一模块则取消托举 */
-  const handleTapLiftEffect = (effectId: string, lane: 'laneA' | 'laneB', effectName: string) => (e: React.MouseEvent) => {
-    if (!IS_TOUCH_DEVICE) return;
-    // 点击 header 内的按钮/控件时忽略，避免误触发托举
-    if ((e.target as HTMLElement).closest('button, input, select, textarea, [role="slider"]')) return;
+  const handleRackHeaderPointerDown = (effectId: string, lane: 'laneA' | 'laneB', effectName: string) => (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    if ((e.target as HTMLElement)?.closest?.('button, input, select, textarea, a, [role="slider"]')) return;
     e.stopPropagation();
-    if (draggingItem?.kind === 'effect' && draggingItem.effectId === effectId) {
-      clearDragState();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch { /* noop */ }
+
+    clearTouchDrag();
+    touchDragRef.current = {
+      pointerId: e.pointerId,
+      effectId,
+      lane,
+      effectName,
+      startX: e.clientX,
+      startY: e.clientY,
+      armed: false,
+      dragging: false,
+      ghostEl: null,
+      lastHudBay: null,
+      lastSlotTarget: null
+    };
+
+    longPressTimerRef.current = setTimeout(() => {
+      const st = touchDragRef.current;
+      if (st && !st.dragging) {
+        st.armed = true;
+      }
+    }, 240);
+  };
+
+  const handleRackHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = touchDragRef.current;
+    if (!st || e.pointerId !== st.pointerId) return;
+
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (!st.armed) {
+      if (dist > 8) {
+        clearTouchDrag();
+      }
       return;
     }
-    const payload = { kind: 'effect' as const, effectId, lane, effectName };
-    setInternalDraggingItem(payload);
-    onDragModuleChange?.(payload);
-  };
 
-  /** 点击源卡 header 托举该发生器；再次点击同一模块则取消托举 */
-  const handleTapLiftSource = (sourceId: string, sourceType: SoundSourceType, sourceName: string) => (e: React.MouseEvent) => {
-    if (!IS_TOUCH_DEVICE) return;
-    if ((e.target as HTMLElement).closest('button, input, select, textarea, [role="slider"]')) return;
-    e.stopPropagation();
-    if (draggingItem?.kind === 'source' && draggingItem.sourceId === sourceId) {
-      clearDragState();
+    if (!st.dragging) {
+      if (dist <= 6) return;
+      st.dragging = true;
+      const payload = { kind: 'effect' as const, effectId: st.effectId, lane: st.lane, effectName: st.effectName };
+      isDraggingRef.current = true;
+      setInternalDraggingItem(payload);
+      onDragModuleChange?.(payload);
+      if (typeof document !== 'undefined') {
+        const pill = document.createElement('div');
+        pill.textContent = st.effectName.toUpperCase();
+        pill.style.position = 'fixed';
+        pill.style.left = `${e.clientX}px`;
+        pill.style.top = `${e.clientY}px`;
+        pill.style.transform = 'translate(-50%, -50%)';
+        pill.style.pointerEvents = 'none';
+        pill.style.zIndex = '9999';
+        pill.style.padding = '6px 12px';
+        pill.style.borderRadius = '8px';
+        pill.style.fontSize = '11px';
+        pill.style.fontFamily = 'monospace';
+        pill.style.fontWeight = '700';
+        pill.style.color = '#e0f2fe';
+        pill.style.backgroundColor = 'rgba(12, 74, 110, 0.9)';
+        pill.style.border = '1px solid rgba(56, 189, 248, 0.8)';
+        pill.style.boxShadow = '0 8px 24px rgba(56, 189, 248, 0.35)';
+        document.body.appendChild(pill);
+        st.ghostEl = pill;
+      }
+    }
+
+    if (e.cancelable) e.preventDefault();
+
+    if (st.ghostEl) {
+      st.ghostEl.style.left = `${e.clientX}px`;
+      st.ghostEl.style.top = `${e.clientY}px`;
+    }
+
+    if (typeof document === 'undefined') return;
+    const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+    const hudBay = el?.closest('[data-hud-drop-bay]')?.getAttribute('data-hud-drop-bay') ?? null;
+    st.lastHudBay = hudBay;
+    if (hudBay) {
+      st.lastSlotTarget = null;
+      setDragInsertion(null);
+      setDragOverEffectId(null);
       return;
     }
-    const payload = { kind: 'source' as const, sourceId, sourceType, sourceName };
-    setInternalDraggingItem(payload);
-    onDragModuleChange?.(payload);
+
+    const activeItem: InternalDraggingItem = { kind: 'effect', effectId: st.effectId, lane: st.lane, effectName: st.effectName };
+    const slotEl = el?.closest('[data-rack-slot-lane]') as HTMLElement | null;
+    if (slotEl) {
+      const slotLane = slotEl.getAttribute('data-rack-slot-lane') === 'laneB' ? 'laneB' : 'laneA';
+      const slotIdx = Number(slotEl.getAttribute('data-rack-slot-index'));
+      const slotId = slotEl.getAttribute('data-rack-slot-id');
+      const rect = slotEl.getBoundingClientRect();
+      const isTopHalf = rect.height > 0 ? e.clientY < rect.top + rect.height / 2 : true;
+      const insertIdx = Number.isFinite(slotIdx) ? computeCardInsertIndex(slotLane, slotIdx, isTopHalf, activeItem) : null;
+      if (insertIdx !== null) {
+        st.lastSlotTarget = { lane: slotLane, index: insertIdx, effectId: slotId };
+        setDragInsertion({ lane: slotLane, index: insertIdx });
+        setDragOverEffectId(slotId);
+      } else {
+        st.lastSlotTarget = null;
+        setDragInsertion(null);
+        setDragOverEffectId(null);
+      }
+      return;
+    }
+
+    const laneZone = el?.closest('[data-lane-drop-zone]') as HTMLElement | null;
+    if (laneZone) {
+      const targetLane = laneZone.getAttribute('data-lane-drop-zone') === 'laneB' ? 'laneB' : 'laneA';
+      const gapIdx = computeLaneGapInsertIndex(laneZone, targetLane, e.clientY, activeItem);
+      if (gapIdx !== null) {
+        st.lastSlotTarget = { lane: targetLane, index: gapIdx, effectId: null };
+        setDragInsertion({ lane: targetLane, index: gapIdx });
+      } else {
+        st.lastSlotTarget = null;
+        setDragInsertion(null);
+      }
+      setDragOverEffectId(null);
+      return;
+    }
+
+    st.lastSlotTarget = null;
+    setDragInsertion(null);
+    setDragOverEffectId(null);
   };
 
-  /** 点击效果卡（放置到该卡槽位索引处） */
-  const handleTapPlaceOnCard = (targetLane: 'laneA' | 'laneB', fallbackIndex: number) => (e: React.MouseEvent) => {
-    if (!IS_TOUCH_DEVICE || !draggingItem) return;
-    if ((e.target as HTMLElement).closest('button, input, select, textarea, [role="slider"]')) return;
-    e.stopPropagation();
-    const activeItem = draggingItem;
+  const handleRackHeaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = touchDragRef.current;
+    if (!st || e.pointerId !== st.pointerId) return;
+    const wasDragging = st.dragging;
+    const hudBay = st.lastHudBay;
+    const slotTarget = st.lastSlotTarget;
+    const activeItem: InternalDraggingItem = { kind: 'effect', effectId: st.effectId, lane: st.lane, effectName: st.effectName };
+    clearTouchDrag();
+
+    if (!wasDragging) return;
     clearDragState();
-    resolveDropOnCard(activeItem, targetLane, fallbackIndex);
+
+    if (hudBay === 'delete') {
+      onRemoveEffectFromLane?.(st.lane, st.effectId);
+    } else if (hudBay === 'switch') {
+      const targetLane = st.lane === 'laneA' ? 'laneB' : 'laneA';
+      const validation = validateMoveEffectBetweenLanes(st.effectId, st.lane, targetLane, activeLaneAOrder, activeLaneBOrder);
+      if (validation.allowed) {
+        onMoveEffectBetweenLanes?.(st.effectId, st.lane, targetLane);
+      }
+    } else if (hudBay === 'stage') {
+      onStageEffect?.(st.effectId, st.lane);
+    } else if (slotTarget) {
+      resolveDropOnCard(activeItem, slotTarget.lane, slotTarget.index);
+    }
   };
 
-  /** 点击 BUS 容器空白处（放置/追加到该 BUS 末尾） */
-  const handleTapPlaceOnLane = (targetLane: 'laneA' | 'laneB') => (e: React.MouseEvent) => {
-    if (!IS_TOUCH_DEVICE || !draggingItem) return;
-    if ((e.target as HTMLElement).closest('button, input, select, textarea, [role="slider"]')) return;
-    e.stopPropagation();
-    const activeItem = draggingItem;
-    clearDragState();
-    resolveDropOnLane(activeItem, targetLane);
+  const handleRackHeaderPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = touchDragRef.current;
+    if (!st || e.pointerId !== st.pointerId) return;
+    const wasDragging = st.dragging;
+    clearTouchDrag();
+    if (wasDragging) {
+      clearDragState();
+    }
   };
 
-  const renderInsertionIndicator = (lane: 'laneA' | 'laneB', index: number) => {
+  const renderInsertionIndicator = (lane: 'laneA' | 'laneB', index: number, placement: 'before' | 'after' = 'before') => {
     if (!dragInsertion || dragInsertion.lane !== lane || dragInsertion.index !== index) {
       return null;
     }
@@ -1038,16 +1353,17 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
     const labelClass = lane === 'laneA'
       ? 'text-sky-300 bg-sky-950/90 border-sky-400/50'
       : 'text-teal-300 bg-teal-950/90 border-teal-400/50';
+    const displayRank = computeDisplayRank(lane, index);
 
     return (
       <div
-        key={`insertion-gap-${lane}-${index}`}
+        key={`insertion-gap-${lane}-${index}-${placement}`}
         data-testid="drag-insertion-line"
-        className="relative flex items-center justify-center my-1 py-1 z-20 pointer-events-none transition-all duration-150 animate-pulse"
+        className={`absolute inset-x-0 ${placement === 'before' ? '-top-[7px]' : '-bottom-[7px]'} h-0 flex items-center justify-center z-30 pointer-events-none transition-opacity duration-150`}
       >
         <div className={`h-0.5 w-full rounded-full ${colorClass}`} />
-        <div className={`absolute px-2.5 py-0.5 rounded text-[8.5px] font-mono tracking-wider uppercase border shadow-sm ${labelClass}`}>
-          插入到第 {index + 1} 位
+        <div className={`absolute px-2.5 py-0.5 rounded text-[8.5px] font-mono tracking-wider uppercase border shadow-sm whitespace-nowrap ${labelClass}`}>
+          插入到第 {displayRank} 位
         </div>
         <div className={`absolute left-0 w-2 h-2 rounded-full -translate-x-1/2 ${colorClass}`} />
         <div className={`absolute right-0 w-2 h-2 rounded-full translate-x-1/2 ${colorClass}`} />
@@ -1174,8 +1490,10 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
       onDragOverCard={handleDragOverCard}
       onDragLeaveCard={handleDragLeaveCard}
       onDropOnCard={handleDropOnCard}
-      onTapLiftEffect={handleTapLiftEffect}
-      onTapPlaceOnCard={handleTapPlaceOnCard}
+      onHeaderPointerDown={handleRackHeaderPointerDown}
+      onHeaderPointerMove={handleRackHeaderPointerMove}
+      onHeaderPointerUp={handleRackHeaderPointerUp}
+      onHeaderPointerCancel={handleRackHeaderPointerCancel}
     />
   );
 
@@ -1332,6 +1650,12 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
         onLaneReorder={onLaneReorder}
         onMoveEffectBetweenLanes={onMoveEffectBetweenLanes}
         activeSources={activeSources}
+        draggingItem={draggingItem}
+        onDragModuleChange={(payload) => {
+          setInternalDraggingItem(payload);
+          onDragModuleChange?.(payload);
+        }}
+        onUnstageEffect={onUnstageEffect}
       />
 
       {/* 2. Main Deck Grid: Channel Strips (Left) + Effects Rack (Right) */}
@@ -1364,7 +1688,6 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     isDark={isDark}
                     draggingItem={draggingItem}
                     onSourceDragStart={handleSourceDragStart}
-                    onSourceTapLift={handleTapLiftSource}
                     onDragEnd={handleDragEnd}
                     onOpenWavetableDrawer={srcId => setActiveWavetableDrawerSource(srcId)}
                   />
@@ -1385,7 +1708,6 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     isDark={isDark}
                     draggingItem={draggingItem}
                     onSourceDragStart={handleSourceDragStart}
-                    onSourceTapLift={handleTapLiftSource}
                     onDragEnd={handleDragEnd}
                     isPlaying={isPlaying}
                     getVisualGrains={getVisualGrains}
@@ -1409,7 +1731,6 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     isDark={isDark}
                     draggingItem={draggingItem}
                     onSourceDragStart={handleSourceDragStart}
-                    onSourceTapLift={handleTapLiftSource}
                     onDragEnd={handleDragEnd}
                   />
                 );
@@ -1429,7 +1750,6 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     isDark={isDark}
                     draggingItem={draggingItem}
                     onSourceDragStart={handleSourceDragStart}
-                    onSourceTapLift={handleTapLiftSource}
                     onDragEnd={handleDragEnd}
                   />
                 );
@@ -1449,7 +1769,6 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
                     isDark={isDark}
                     draggingItem={draggingItem}
                     onSourceDragStart={handleSourceDragStart}
-                    onSourceTapLift={handleTapLiftSource}
                     onDragEnd={handleDragEnd}
                   />
                 );
@@ -1476,10 +1795,11 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
 
           {/* Section: LANE A BUS */}
           <div
+            data-lane-drop-zone="laneA"
             className="flex flex-col gap-3"
-            onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
+            onDragOver={handleDragOverLane('laneA')}
+            onDragLeave={handleDragLeaveLane('laneA')}
             onDrop={handleDropOnLane('laneA')}
-            onClick={handleTapPlaceOnLane('laneA')}
           >
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-1.5">
@@ -1509,7 +1829,13 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
             {addModuleLane === 'laneA' && renderAddModuleModal('laneA')}
 
             {activeLaneAOrder.length === 0 ? (
-              <div className={`p-4 rounded-lg border border-dashed text-center text-[10px] font-mono uppercase tracking-wider flex flex-col items-center gap-2 ${isDark ? 'border-neutral-800 text-slate-500' : 'border-neutral-300 text-neutral-400'}`}>
+              <div
+                className={`p-4 rounded-lg border border-dashed text-center text-[10px] font-mono uppercase tracking-wider flex flex-col items-center gap-2 transition-colors ${
+                  dragInsertion?.lane === 'laneA'
+                    ? (isDark ? 'border-sky-400 bg-sky-950/40 text-sky-300' : 'border-sky-400 bg-sky-50 text-sky-700')
+                    : (isDark ? 'border-neutral-800 text-slate-500' : 'border-neutral-300 text-neutral-400')
+                }`}
+              >
                 <span>LANE A · EMPTY</span>
                 <button
                   type="button"
@@ -1525,11 +1851,17 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               </div>
             ) : (
               activeLaneAOrder.map((effectId, idx) => (
-                <React.Fragment key={`laneA-${effectId}`}>
-                  {renderInsertionIndicator('laneA', idx)}
+                <div
+                  key={`laneA-${effectId}`}
+                  data-rack-slot-lane="laneA"
+                  data-rack-slot-index={idx}
+                  data-rack-slot-id={effectId}
+                  className="relative"
+                >
+                  {renderInsertionIndicator('laneA', idx, 'before')}
                   {renderEffectCard(effectId, 'laneA', idx, activeLaneAOrder.length)}
-                  {idx === activeLaneAOrder.length - 1 && renderInsertionIndicator('laneA', activeLaneAOrder.length)}
-                </React.Fragment>
+                  {idx === activeLaneAOrder.length - 1 && renderInsertionIndicator('laneA', activeLaneAOrder.length, 'after')}
+                </div>
               ))
             )}
 
@@ -1577,10 +1909,11 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
 
           {/* Section: LANE B BUS */}
           <div
+            data-lane-drop-zone="laneB"
             className="flex flex-col gap-3 mt-1"
-            onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
+            onDragOver={handleDragOverLane('laneB')}
+            onDragLeave={handleDragLeaveLane('laneB')}
             onDrop={handleDropOnLane('laneB')}
-            onClick={handleTapPlaceOnLane('laneB')}
           >
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-1.5">
@@ -1610,7 +1943,13 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
             {addModuleLane === 'laneB' && renderAddModuleModal('laneB')}
 
             {activeLaneBOrder.length === 0 ? (
-              <div className={`p-4 rounded-lg border border-dashed text-center text-[10px] font-mono uppercase tracking-wider flex flex-col items-center gap-2 ${isDark ? 'border-neutral-800 text-slate-500' : 'border-neutral-300 text-neutral-400'}`}>
+              <div
+                className={`p-4 rounded-lg border border-dashed text-center text-[10px] font-mono uppercase tracking-wider flex flex-col items-center gap-2 transition-colors ${
+                  dragInsertion?.lane === 'laneB'
+                    ? (isDark ? 'border-teal-400 bg-teal-950/40 text-teal-300' : 'border-teal-400 bg-teal-50 text-teal-700')
+                    : (isDark ? 'border-neutral-800 text-slate-500' : 'border-neutral-300 text-neutral-400')
+                }`}
+              >
                 <span>LANE B · EMPTY</span>
                 <button
                   type="button"
@@ -1626,11 +1965,17 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
               </div>
             ) : (
               activeLaneBOrder.map((effectId, idx) => (
-                <React.Fragment key={`laneB-${effectId}`}>
-                  {renderInsertionIndicator('laneB', idx)}
+                <div
+                  key={`laneB-${effectId}`}
+                  data-rack-slot-lane="laneB"
+                  data-rack-slot-index={idx}
+                  data-rack-slot-id={effectId}
+                  className="relative"
+                >
+                  {renderInsertionIndicator('laneB', idx, 'before')}
                   {renderEffectCard(effectId, 'laneB', idx, activeLaneBOrder.length)}
-                  {idx === activeLaneBOrder.length - 1 && renderInsertionIndicator('laneB', activeLaneBOrder.length)}
-                </React.Fragment>
+                  {idx === activeLaneBOrder.length - 1 && renderInsertionIndicator('laneB', activeLaneBOrder.length, 'after')}
+                </div>
               ))
             )}
 

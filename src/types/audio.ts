@@ -796,10 +796,39 @@ export const EFFECT_MODULE_RULES: Record<EffectModuleType, EffectModuleRule> = {
   }
 };
 
+export function isValidEffectInstanceId(effectId: string): boolean {
+  if (typeof effectId !== 'string' || !/^[a-z]+(?:_[1-9][0-9]*)?$/.test(effectId)) {
+    return false;
+  }
+  const base = effectId.replace(/_[0-9]+$/, '');
+  return Object.prototype.hasOwnProperty.call(EFFECT_MODULE_RULES, base);
+}
+
 export function getEffectModuleType(effectId: string): EffectModuleType {
   const base = effectId.replace(/_[0-9]+$/, '') as EffectModuleType;
-  if (base in EFFECT_MODULE_RULES) return base;
+  if (Object.prototype.hasOwnProperty.call(EFFECT_MODULE_RULES, base)) return base;
   return 'gain';
+}
+
+export function validateUnstageEffectToLane(
+  effectId: string,
+  targetLane: 'laneA' | 'laneB',
+  laneAOrder: string[],
+  laneBOrder: string[]
+): { allowed: boolean; reason?: string } {
+  if (!isValidEffectInstanceId(effectId)) {
+    return { allowed: false, reason: '未知模块' };
+  }
+  const moduleType = getEffectModuleType(effectId);
+  const rule = EFFECT_MODULE_RULES[moduleType];
+  if (!rule) return { allowed: false, reason: '未知模块' };
+
+  const targetOrder = targetLane === 'laneA' ? laneAOrder : laneBOrder;
+  const currentCountInTarget = targetOrder.filter(id => getEffectModuleType(id) === moduleType).length;
+  if (currentCountInTarget >= rule.maxInstancesPerLane) {
+    return { allowed: false, reason: `目标轨已达此模块上限（最多 ${rule.maxInstancesPerLane} 个）` };
+  }
+  return { allowed: true };
 }
 
 export function validateAddEffectToLane(
