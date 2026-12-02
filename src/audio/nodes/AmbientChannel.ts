@@ -161,7 +161,7 @@ export class AmbientChannel implements AudioSourceNode {
 
       // Asynchronously upgrade to authentic real natural recording as soon as decoded
       loadRealAmbientAudioBuffer(this.ctx, sampleId).then(realBuf => {
-        if (realBuf && this.currentParams.sampleId === sampleId && !this.isDisposed) {
+        if (realBuf && realBuf !== buffer && this.currentParams.sampleId === sampleId && !this.isDisposed) {
           this.crossfadeToBuffer(realBuf);
         }
       }).catch(() => {});
@@ -307,7 +307,7 @@ export class AmbientChannel implements AudioSourceNode {
 
       // Asynchronously upgrade to authentic real natural recording
       loadRealAmbientAudioBuffer(this.ctx, newId).then(realBuf => {
-        if (realBuf && this.currentParams.sampleId === newId && !this.isDisposed) {
+        if (realBuf && realBuf !== initialBuffer && this.currentParams.sampleId === newId && !this.isDisposed) {
           this.crossfadeToBuffer(realBuf);
         }
       }).catch(() => {});

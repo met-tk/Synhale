@@ -224,6 +224,44 @@ describe('SignalFlowGraph Semi-Modular Topology View', () => {
     expect(onLaneReorder).toHaveBeenCalledWith('laneB', ['delay']);
   });
 
+  it('renders SUM OUT at dual-bus convergence outside LANE A and LANE B containers', () => {
+    render(
+      <SignalFlowGraph
+        channelStrip={{
+          ...DEFAULT_CHANNEL_STRIP,
+          oscA: { ...DEFAULT_CHANNEL_STRIP.oscA, bypass: false },
+          ambient: { ...DEFAULT_CHANNEL_STRIP.ambient!, bypass: false }
+        }}
+        effects={DEFAULT_EFFECTS_CHAIN}
+        isPlaying={true}
+        isDark={true}
+        sourceRoutes={{ oscA: 'laneA', ambient: 'laneB', oscB: 'thru' }}
+        laneAOrder={['gain', 'drive']}
+        laneBOrder={['delay', 'reverb']}
+      />
+    );
+
+    const sumNode = screen.getByTestId('master-sum-out-node');
+    const laneAContainer = document.querySelector('[data-lane-drop="laneA"]')!;
+    const laneBContainer = document.querySelector('[data-lane-drop="laneB"]')!;
+
+    expect(sumNode).toBeDefined();
+    expect(sumNode.textContent).toContain('SUM OUT');
+    // SUM OUT must be positioned at the dual-bus convergence point, never inside LANE A or LANE B
+    expect(laneAContainer.contains(sumNode)).toBe(false);
+    expect(laneBContainer.contains(sumNode)).toBe(false);
+
+    const convergence = screen.getByTestId('dual-bus-convergence');
+    expect(convergence).toBeDefined();
+
+    const pathA = screen.getByTestId('sum-path-laneA');
+    const pathB = screen.getByTestId('sum-path-laneB');
+    const pathThru = screen.getByTestId('sum-path-thru');
+    expect(pathA.getAttribute('data-active')).toBe('true');
+    expect(pathB.getAttribute('data-active')).toBe('true');
+    expect(pathThru.getAttribute('data-active')).toBe('true');
+  });
+
   it('complies strictly with zero emoji standard', () => {
     const { container } = render(
       <SignalFlowGraph

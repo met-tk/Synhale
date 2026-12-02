@@ -1,7 +1,7 @@
 {
   "name": "synhale",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "半模块化呼吸声疗数字合成器 · A semi-modular breath synthesizer",
   "author": "met-tk",
   "type": "module",
@@ -19,12 +19,18 @@
   "build": {
     "appId": "com.synhale.app",
     "productName": "Synhale",
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
     "directories": {
       "output": "release"
     },
     "files": [
+      "!**/*",
       "dist/**/*",
-      "electron/**/*"
+      "electron/**/*",
+      "package.json"
     ],
     "win": {
       "icon": "public/icons/synhale.ico",
@@ -34,6 +40,7 @@
       ]
     },
     "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
@@ -42,6 +49,10 @@
       "include": "build/installer.nsh",
       "deleteAppDataOnUninstall": false,
       "differentialPackage": false
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}.${ext}",
+      "unpackDirName": "Synhale-Portable"
     }
   },
   "dependencies": {

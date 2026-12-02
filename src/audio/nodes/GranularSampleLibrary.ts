@@ -14,6 +14,18 @@
 
 import { AudioBufferCache } from '../dsp/audioBufferCache';
 import { getPerformanceBudget } from '../../performance/budget';
+import {
+  MAX_IMPORTED_AUDIO_BYTES,
+  registerCustomAudioEntry,
+  getCustomAudioEntry,
+  getAllCustomAudioEntries,
+  subscribeCustomAudioSamples,
+  extractSampleWaveformPeaks,
+  type RegisterCustomAudioOptions,
+  type CustomAudioSampleEntry
+} from '../customAudioStore';
+
+export { MAX_IMPORTED_AUDIO_BYTES };
 
 export interface GranularSamplePreset {
   id: string;
@@ -321,26 +333,52 @@ const inFlightLoads = new Map<string, Promise<AudioBuffer | null>>();
 let cacheGeneration = 0;
 const reversedBufferCache = new WeakMap<AudioBuffer, AudioBuffer>();
 const peakCache = new Map<string, Float32Array>();
-const customBuffers = new Map<string, AudioBuffer>();
-let customBufferBytes = 0;
-let customSampleSequence = 0;
-export const MAX_IMPORTED_AUDIO_BYTES = 64 * 1024 * 1024;
-const MAX_CUSTOM_PCM_BYTES = 256 * 1024 * 1024;
+
+function toGranularPreset(entry: CustomAudioSampleEntry): GranularSamplePreset {
+  return {
+    id: entry.id,
+    name: entry.name,
+    enName: entry.enName,
+    category: 'Custom',
+    baseFreq: 261.63,
+    rootNote: 'C 4 +00',
+    description: `用户本地导入音频: ${entry.fileName} (${entry.duration.toFixed(2)}s)`,
+    duration: entry.duration
+  };
+}
+
+function syncCustomEntriesToGranularList(): void {
+  const entries = getAllCustomAudioEntries();
+  const activeCustomIds = new Set(entries.map(e => e.id));
+  for (const [id, preset] of Object.entries(GRANULAR_SAMPLE_PRESETS)) {
+    if (preset.category === 'Custom' && !activeCustomIds.has(id)) {
+      delete GRANULAR_SAMPLE_PRESETS[id];
+      peakCache.delete(id);
+    }
+  }
+  for (const entry of entries) {
+    GRANULAR_SAMPLE_PRESETS[entry.id] = toGranularPreset(entry);
+    peakCache.set(entry.id, entry.peaks);
+  }
+  GRANULAR_SAMPLE_LIST = Object.values(GRANULAR_SAMPLE_PRESETS);
+}
+
+subscribeCustomAudioSamples(syncCustomEntriesToGranularList);
 
 /**
  * Releases built-in sample buffers and waveform peak contours cached by
  * sampleId + sampleRate. Called by AudioEngine.dispose() to prevent
  * unbounded memory growth across engine recreations.
  *
- * User-registered custom audio samples (customBuffers) are intentionally
- * preserved so that imported materials survive engine restarts; they are
- * bounded by MAX_CUSTOM_PCM_BYTES and released via removeCustomAudioSample.
+ * User-registered custom audio samples (in customAudioStore) are intentionally
+ * preserved so that imported materials survive engine restarts.
  */
 export function clearGranularSampleCache(): void {
   cacheGeneration++;
   sampleBufferCache.clear();
   inFlightLoads.clear();
   peakCache.clear();
+  syncCustomEntriesToGranularList();
   // reversedBufferCache is a WeakMap and reclaims entries when the source
   // buffers are GC'd; nothing to clear manually.
 }
@@ -351,6 +389,10 @@ export function clearGranularSampleCache(): void {
  */
 export function getSampleDuration(sampleId: string): number | null {
   const resolved = resolveSampleId(sampleId);
+  const customEntry = getCustomAudioEntry(resolved) ?? getCustomAudioEntry(sampleId);
+  if (customEntry && customEntry.duration > 0) {
+    return customEntry.duration;
+  }
   for (const [key, buf] of sampleBufferCache.entries()) {
     if ((key.startsWith(`${resolved}_`) || key.startsWith(`${sampleId}_`)) && buf.duration > 0) {
       return buf.duration;
@@ -391,62 +433,27 @@ export function getReversedAudioBuffer(ctx: BaseAudioContext, buffer: AudioBuffe
  * Extract normalized waveform peak contour for 60fps UI visualizer
  */
 export function getSampleWaveformPeaks(buffer: AudioBuffer, numPoints = 160): Float32Array {
-  const peaks = new Float32Array(numPoints);
-  const data = buffer.getChannelData(0);
-  const step = Math.max(1, Math.floor(data.length / numPoints));
-
-  for (let i = 0; i < numPoints; i++) {
-    let max = 0;
-    const start = i * step;
-    const end = Math.min(start + step, data.length);
-    for (let j = start; j < end; j++) {
-      const abs = Math.abs(data[j]);
-      if (abs > max) max = abs;
-    }
-    peaks[i] = Math.max(0.02, Math.min(1.0, max));
-  }
-
-  return peaks;
+  return extractSampleWaveformPeaks(buffer, numPoints);
 }
 
 /**
- * Registers a user custom audio sample from drag & drop or file upload
+ * Registers a user custom audio sample into the unified custom audio store and
+ * updates the granular sample catalog immediately.
  */
 export function registerCustomAudioSample(
   ctx: BaseAudioContext,
   fileName: string,
-  buffer: AudioBuffer
+  buffer: AudioBuffer,
+  options?: RegisterCustomAudioOptions
 ): GranularSamplePreset {
-  const bytes = buffer.length * buffer.numberOfChannels * Float32Array.BYTES_PER_ELEMENT;
-  if (!Number.isSafeInteger(bytes) || bytes <= 0 || !Number.isFinite(buffer.duration)) {
-    throw new Error('音频数据无效，请选择其他文件。');
-  }
-  if (customBuffers.size >= 128 || customBufferBytes + bytes > MAX_CUSTOM_PCM_BYTES) {
-    throw new Error('本次会话的音频样本空间已满，请使用较短的音频或重新打开应用。');
-  }
-  const customId = `custom_${Date.now()}_${++customSampleSequence}`;
-  const cleanName = fileName.replace(/\.[^/.]+$/, '').slice(0, 16);
-  const peaks = getSampleWaveformPeaks(buffer);
-  
-  const preset: GranularSamplePreset = {
-    id: customId,
-    name: cleanName || '自定义音频',
-    enName: cleanName || 'Custom Sample',
-    category: 'Custom',
-    baseFreq: 261.63, // Default C4 anchor
-    rootNote: 'C 4 +00',
-    description: `用户本地导入音频: ${fileName} (${buffer.duration.toFixed(2)}s)`,
-    duration: buffer.duration
-  };
-
-  GRANULAR_SAMPLE_PRESETS[customId] = preset;
+  const entry = registerCustomAudioEntry(ctx, fileName, buffer, options);
+  const preset = toGranularPreset(entry);
+  GRANULAR_SAMPLE_PRESETS[entry.id] = preset;
   GRANULAR_SAMPLE_LIST = Object.values(GRANULAR_SAMPLE_PRESETS);
 
-  const cacheKey = `${customId}_${ctx.sampleRate}`;
-  sampleBufferCache.set(cacheKey, buffer);
-  customBuffers.set(customId, buffer);
-  customBufferBytes += bytes;
-  peakCache.set(customId, peaks);
+  const cacheKey = `${entry.id}_${ctx.sampleRate}`;
+  sampleBufferCache.set(cacheKey, entry.rawBuffer);
+  peakCache.set(entry.id, entry.peaks);
   // Reverse audio is created on demand; ordinary imports retain one PCM copy.
 
   return preset;
@@ -463,8 +470,8 @@ export async function loadGranularSampleBuffer(
   const resolvedId = resolveSampleId(sampleId);
   // AudioBufferSourceNode resamples automatically across output devices.
   // Custom files have no URL to reload when the context sample rate changes.
-  const customBuffer = customBuffers.get(resolvedId);
-  if (customBuffer) return customBuffer;
+  const customEntry = getCustomAudioEntry(resolvedId) ?? getCustomAudioEntry(sampleId);
+  if (customEntry) return customEntry.rawBuffer;
   const cacheKey = `${resolvedId}_${ctx.sampleRate}`;
   if (sampleBufferCache.has(cacheKey)) {
     return sampleBufferCache.get(cacheKey)!;
@@ -539,6 +546,10 @@ async function decodeGranularSampleBuffer(
  */
 export function getCachedSamplePeaks(sampleId: string, numPoints = 160): Float32Array {
   const resolvedId = resolveSampleId(sampleId);
+  const customEntry = getCustomAudioEntry(resolvedId) ?? getCustomAudioEntry(sampleId);
+  if (customEntry) {
+    return customEntry.peaks;
+  }
   if (peakCache.has(resolvedId)) {
     return peakCache.get(resolvedId)!;
   }

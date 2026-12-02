@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Waves, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Waves, ChevronLeft, ChevronRight, Upload, Loader2, X } from 'lucide-react';
 import {
   ChannelStripParams,
   DeepPartial,
@@ -14,8 +14,31 @@ import {
 import { Knob } from '../knob';
 import { BipolarFader } from '../fader';
 import { AMBIENT_SOUNDSCAPES } from '../../../audio/nodes/AmbientSoundscapeLibrary';
+import { registerCustomAudioSample } from '../../../audio/nodes/GranularSampleLibrary';
+import {
+  useCustomAudioSamples,
+  getAllCustomAudioEntries,
+  hydrateCustomAudioFromStorage,
+  type CustomAudioSampleEntry
+} from '../../../audio/customAudioStore';
+import { useCustomAudioImport } from '../../hooks/useCustomAudioImport';
 import { SOUNDSCAPE_THEMES } from './HardwareDeck';
 import { SourceCardShell, getSourceCardThemeClasses } from './SourceCardShell';
+
+const CUSTOM_PAGE_SIZE = 10;
+
+function resolveSoundscapePage(sampleId: string | undefined, customList: CustomAudioSampleEntry[]): number {
+  if (!sampleId) return 0;
+  const builtInIdx = AMBIENT_SOUNDSCAPES.findIndex(s => s.id === sampleId);
+  if (builtInIdx !== -1) {
+    return Math.min(SOUNDSCAPE_THEMES.length - 1, Math.floor(builtInIdx / 10));
+  }
+  const customIdx = customList.findIndex(s => s.id === sampleId);
+  if (customIdx !== -1) {
+    return SOUNDSCAPE_THEMES.length + Math.floor(customIdx / CUSTOM_PAGE_SIZE);
+  }
+  return 0;
+}
 
 export interface AmbientCardProps {
   sourceId: string;
@@ -65,28 +88,72 @@ export const AmbientCard: React.FC<AmbientCardProps> = ({
     ? (channelStrip.ambient ?? DEFAULT_AMBIENT_PARAMS)
     : { ...DEFAULT_AMBIENT_PARAMS, ...(channelStrip.instances?.[sourceId] || {}) };
 
+  const customSamples = useCustomAudioSamples();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    void hydrateCustomAudioFromStorage(registerCustomAudioSample);
+  }, []);
+
+  const customPageCount = Math.ceil(customSamples.length / CUSTOM_PAGE_SIZE);
+  const customThemes = React.useMemo(
+    () =>
+      Array.from({ length: customPageCount }, (_, idx) => {
+        const startNum = 121 + idx * CUSTOM_PAGE_SIZE;
+        const endNum = startNum + CUSTOM_PAGE_SIZE - 1;
+        return {
+          name: customPageCount > 1 ? `自定声景 ${idx + 1}` : '自定声景',
+          nameEn: 'CUSTOM AUDIO',
+          shortName: customPageCount > 1 ? `自定${idx + 1}` : '自定',
+          range: `${startNum.toString().padStart(3, '0')}-${endNum.toString().padStart(3, '0')}`,
+          desc: '本地导入自定义音频素材'
+        };
+      }),
+    [customPageCount]
+  );
+  const allThemes = React.useMemo(
+    () => [...SOUNDSCAPE_THEMES, ...customThemes],
+    [customThemes]
+  );
+  const totalPagesRef = useRef(allThemes.length);
+  totalPagesRef.current = allThemes.length;
+
   const [localPage, setLocalPage] = useState<number>(() => {
     if (propSoundscapePage !== undefined) return propSoundscapePage;
-    const currentId = ambientParams.sampleId ?? 'oceanTide';
-    const idx = AMBIENT_SOUNDSCAPES.findIndex(s => s.id === currentId);
-    return idx !== -1 ? Math.min(SOUNDSCAPE_THEMES.length - 1, Math.floor(idx / 10)) : 0;
+    return resolveSoundscapePage(ambientParams.sampleId ?? 'oceanTide', customSamples);
   });
-  const soundscapePage = propSoundscapePage ?? localPage;
+  const soundscapePage = Math.max(0, Math.min(allThemes.length - 1, propSoundscapePage ?? localPage));
   const setSoundscapePage = propOnSoundscapePageChange ?? setLocalPage;
 
-  // Auto-sync page when current sampleId changes (e.g. from preset change)
+  const prevSampleIdRef = useRef<string | undefined>(ambientParams.sampleId);
+  const wasCustomResolvedRef = useRef<boolean>(
+    customSamples.some(s => s.id === ambientParams.sampleId)
+  );
+
+  // Auto-sync page when current sampleId changes (e.g. preset load or local import)
+  // or when a persisted custom sample referenced by sampleId finishes hydrating.
   useEffect(() => {
     if (propSoundscapePage !== undefined) return;
     const currentId = ambientParams.sampleId;
     if (!currentId) return;
-    const idx = AMBIENT_SOUNDSCAPES.findIndex(s => s.id === currentId);
-    if (idx !== -1) {
-      const targetPage = Math.min(SOUNDSCAPE_THEMES.length - 1, Math.floor(idx / 10));
-      if (targetPage !== localPage) {
-        setLocalPage(targetPage);
-      }
+
+    const latestCustom = getAllCustomAudioEntries();
+    const isBuiltIn = AMBIENT_SOUNDSCAPES.some(s => s.id === currentId);
+    const isCustomNow = latestCustom.some(s => s.id === currentId);
+    const sampleChanged = currentId !== prevSampleIdRef.current;
+    const customJustHydrated = isCustomNow && !wasCustomResolvedRef.current;
+
+    prevSampleIdRef.current = currentId;
+    wasCustomResolvedRef.current = isCustomNow;
+
+    if (!sampleChanged && !customJustHydrated) return;
+    if (!isBuiltIn && !isCustomNow) return;
+
+    const targetPage = resolveSoundscapePage(currentId, latestCustom);
+    if (targetPage !== localPage) {
+      setLocalPage(targetPage);
     }
-  }, [ambientParams.sampleId, propSoundscapePage]);
+  }, [ambientParams.sampleId, customSamples.length, propSoundscapePage]);
 
   // Ambient Soundscape Mouse Drag & Swipe State
   const [isDraggingSoundscape, setIsDraggingSoundscape] = useState(false);
@@ -106,6 +173,29 @@ export const AmbientCard: React.FC<AmbientCardProps> = ({
           }
         }
       });
+    }
+  };
+
+  const {
+    isImporting,
+    importError,
+    clearImportError,
+    importFiles
+  } = useCustomAudioImport({
+    onImported: importedId => {
+      updateAmbient({ sampleId: importedId });
+      const targetPage = resolveSoundscapePage(importedId, getAllCustomAudioEntries());
+      setSoundscapePage(targetPage);
+    }
+  });
+
+  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget;
+    const files = inputEl.files;
+    try {
+      await importFiles(files);
+    } finally {
+      inputEl.value = '';
     }
   };
 
@@ -132,7 +222,7 @@ export const AmbientCard: React.FC<AmbientCardProps> = ({
 
   const finishCarouselDrag = (deltaX: number) => {
     const threshold = 35;
-    const maxPage = SOUNDSCAPE_THEMES.length - 1;
+    const maxPage = Math.max(0, totalPagesRef.current - 1);
     if (deltaX < -threshold) {
       setSoundscapePage(p => Math.min(maxPage, (typeof p === 'number' ? p : 0) + 1));
     } else if (deltaX > threshold) {
@@ -190,6 +280,12 @@ export const AmbientCard: React.FC<AmbientCardProps> = ({
     };
   }, [isDraggingSoundscape]);
 
+  const currentSampleId = ambientParams.sampleId ?? 'oceanTide';
+  const currentSampleNameEn =
+    AMBIENT_SOUNDSCAPES.find(s => s.id === currentSampleId)?.nameEn
+    ?? customSamples.find(s => s.id === currentSampleId)?.enName
+    ?? 'Ocean Surf';
+
   return (
     <SourceCardShell
       sourceId={sourceId}
@@ -237,15 +333,15 @@ export const AmbientCard: React.FC<AmbientCardProps> = ({
                   ? 'text-teal-400 bg-teal-950/40 border-teal-800/40'
                   : 'text-teal-700 bg-teal-50 border-teal-300'
               }`}>
-                PAGE {soundscapePage + 1}/{SOUNDSCAPE_THEMES.length}
+                PAGE {soundscapePage + 1}/{allThemes.length}
               </span>
               <button
                 type="button"
-                onClick={() => setSoundscapePage(p => Math.min(SOUNDSCAPE_THEMES.length - 1, (typeof p === 'number' ? p : 0) + 1))}
-                disabled={soundscapePage === SOUNDSCAPE_THEMES.length - 1}
+                onClick={() => setSoundscapePage(p => Math.min(allThemes.length - 1, (typeof p === 'number' ? p : 0) + 1))}
+                disabled={soundscapePage === allThemes.length - 1}
                 aria-label="Next Soundscape Page"
                 className={`p-0.5 rounded border transition-colors ${
-                  soundscapePage === SOUNDSCAPE_THEMES.length - 1
+                  soundscapePage === allThemes.length - 1
                     ? 'opacity-30 cursor-not-allowed border-transparent text-slate-600'
                     : isDark
                       ? 'border-neutral-800 bg-neutral-900 text-slate-300 hover:bg-neutral-800'
@@ -254,30 +350,86 @@ export const AmbientCard: React.FC<AmbientCardProps> = ({
               >
                 <ChevronRight size={10} strokeWidth={2} />
               </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".wav,.mp3,.ogg,.flac,.aac,.m4a,audio/*"
+                multiple
+                onChange={handleFileInputChange}
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                data-testid={`ambient-import-input-${sourceId}`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  clearImportError();
+                  fileInputRef.current?.click();
+                }}
+                disabled={isImporting}
+                aria-label="Import Custom Audio"
+                title="导入本地音频素材"
+                data-testid={`ambient-import-btn-${sourceId}`}
+                className={`p-1 rounded border transition-colors cursor-pointer ${
+                  isImporting
+                    ? 'opacity-50 cursor-wait border-neutral-800 bg-neutral-900 text-teal-400'
+                    : isDark
+                      ? 'border-neutral-800 bg-neutral-900 text-teal-400 hover:bg-neutral-800 hover:border-teal-500/60'
+                      : 'border-neutral-200 bg-slate-100 text-teal-700 hover:bg-slate-200 hover:border-teal-400'
+                }`}
+              >
+                {isImporting ? (
+                  <Loader2 size={10} strokeWidth={2} className="animate-spin" />
+                ) : (
+                  <Upload size={10} strokeWidth={2} />
+                )}
+              </button>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <span className="text-[8px] text-slate-500 font-mono hidden sm:inline-block">
-              {SOUNDSCAPE_THEMES[soundscapePage]?.name}
+              {allThemes[soundscapePage]?.name}
             </span>
             <span className={`text-[8px] font-semibold uppercase font-mono ${isDark ? 'text-teal-400' : 'text-teal-700'}`}>
-              {AMBIENT_SOUNDSCAPES.find(s => s.id === (ambientParams.sampleId ?? 'oceanTide'))?.nameEn ?? 'Ocean Surf'}
+              {currentSampleNameEn}
             </span>
           </div>
         </div>
 
-        {/* 12 Category Quick Switcher Pills */}
+        {importError && (
+          <div
+            role="alert"
+            className={`mb-1.5 px-2 py-1 rounded border flex items-center justify-between gap-2 text-[9px] font-mono ${
+              isDark
+                ? 'border-rose-500/50 bg-rose-950/40 text-rose-300'
+                : 'border-rose-300 bg-rose-50 text-rose-700'
+            }`}
+          >
+            <span className="truncate">{importError}</span>
+            <button
+              type="button"
+              onClick={clearImportError}
+              aria-label="Dismiss import error"
+              className="p-0.5 rounded hover:opacity-80 shrink-0"
+            >
+              <X size={10} strokeWidth={2} />
+            </button>
+          </div>
+        )}
+
+        {/* Category Quick Switcher Pills */}
         <div
           className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 mb-1.5"
           role="tablist"
           aria-label="Soundscape Categories"
         >
-          {SOUNDSCAPE_THEMES.map((theme, idx) => {
+          {allThemes.map((theme, idx) => {
             const isActive = soundscapePage === idx;
             return (
               <button
-                key={theme.name}
+                key={`${theme.name}-${idx}`}
                 type="button"
                 role="tab"
                 aria-selected={isActive}
@@ -303,10 +455,10 @@ export const AmbientCard: React.FC<AmbientCardProps> = ({
         {/* Current Theme Detail Sub-row */}
         <div className="flex items-center justify-between text-[8px] font-mono text-slate-500 mb-1 px-0.5">
           <span className={`font-medium truncate ${isDark ? 'text-teal-400/90' : 'text-teal-700'}`}>
-            {SOUNDSCAPE_THEMES[soundscapePage]?.name}
+            {allThemes[soundscapePage]?.name}
           </span>
           <span className="truncate max-w-[280px] opacity-75 hidden sm:inline-block">
-            {SOUNDSCAPE_THEMES[soundscapePage]?.desc}
+            {allThemes[soundscapePage]?.desc}
           </span>
         </div>
 
@@ -322,28 +474,44 @@ export const AmbientCard: React.FC<AmbientCardProps> = ({
           <div
             className={`flex ${isDraggingSoundscape ? 'transition-none select-none' : 'transition-transform duration-300 ease-out'}`}
             style={{
-              width: `${SOUNDSCAPE_THEMES.length * 100}%`,
+              width: `${allThemes.length * 100}%`,
               transform: isDraggingSoundscape
-                ? `translateX(calc(-${(soundscapePage * 100) / SOUNDSCAPE_THEMES.length}% + ${
+                ? `translateX(calc(-${(soundscapePage * 100) / allThemes.length}% + ${
                     (soundscapePage === 0 && soundscapeDragDeltaX > 0) ||
-                    (soundscapePage === SOUNDSCAPE_THEMES.length - 1 && soundscapeDragDeltaX < 0)
+                    (soundscapePage === allThemes.length - 1 && soundscapeDragDeltaX < 0)
                       ? soundscapeDragDeltaX * 0.25
                       : soundscapeDragDeltaX
                   }px))`
-                : `translateX(-${(soundscapePage * 100) / SOUNDSCAPE_THEMES.length}%)`
+                : `translateX(-${(soundscapePage * 100) / allThemes.length}%)`
             }}
           >
-            {SOUNDSCAPE_THEMES.map((theme, pageIdx) => {
-              const startIdx = pageIdx * 10;
-              const endIdx = startIdx + 10;
+            {allThemes.map((theme, pageIdx) => {
+              const isCustomPage = pageIdx >= SOUNDSCAPE_THEMES.length;
+              const pageItems = isCustomPage
+                ? customSamples
+                    .slice(
+                      (pageIdx - SOUNDSCAPE_THEMES.length) * CUSTOM_PAGE_SIZE,
+                      (pageIdx - SOUNDSCAPE_THEMES.length + 1) * CUSTOM_PAGE_SIZE
+                    )
+                    .map(c => ({
+                      id: c.id,
+                      name: c.name,
+                      description: `${c.fileName} (${c.duration.toFixed(1)}s)`
+                    }))
+                : AMBIENT_SOUNDSCAPES.slice(pageIdx * 10, pageIdx * 10 + 10).map(sc => ({
+                    id: sc.id,
+                    name: sc.name,
+                    description: sc.description
+                  }));
+
               return (
                 <div
-                  key={theme.name}
-                  style={{ width: `${100 / SOUNDSCAPE_THEMES.length}%` }}
+                  key={`${theme.name}-${pageIdx}`}
+                  style={{ width: `${100 / allThemes.length}%` }}
                   className="shrink-0 px-0.5 grid grid-cols-2 sm:grid-cols-5 gap-1.5"
                 >
-                  {AMBIENT_SOUNDSCAPES.slice(startIdx, endIdx).map(sc => {
-                    const isSelected = (ambientParams.sampleId ?? 'oceanTide') === sc.id;
+                  {pageItems.map(sc => {
+                    const isSelected = currentSampleId === sc.id;
                     return (
                       <button
                         key={sc.id}

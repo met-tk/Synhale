@@ -1,9 +1,9 @@
 @echo off
-title Synhale 2 - Acoustic Synthesizer
+title Synhale - Acoustic Synthesizer
 cd /d "%~dp0"
 
 echo ========================================================
-echo   Synhale 2 - Acoustic Synthesizer Launcher
+echo   Synhale - Acoustic Synthesizer Launcher
 echo ========================================================
 echo.
 
@@ -20,7 +20,7 @@ if not exist node_modules goto INSTALL_DEPS
 
 :START_APP
 echo [OK] Environment verified.
-echo [Info] Starting Synhale 2...
+echo [Info] Starting Synhale...
 echo [Info] The browser will open the available address shown below once the server is ready.
 echo.
 

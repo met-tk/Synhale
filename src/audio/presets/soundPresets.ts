@@ -3302,7 +3302,11 @@ export function migratePreset(preset: SoundPreset): SoundPreset {
     };
   } else {
     const rawAmb = { ...channelStrip.ambient };
-    const mappedSampleId = (rawAmb.sampleId && LEGACY_AMBIENT_MAP[rawAmb.sampleId]) || rawAmb.sampleId || DEFAULT_AMBIENT_PARAMS.sampleId;
+    const mappedSampleId = (
+      rawAmb.sampleId && Object.prototype.hasOwnProperty.call(LEGACY_AMBIENT_MAP, rawAmb.sampleId)
+        ? LEGACY_AMBIENT_MAP[rawAmb.sampleId]
+        : rawAmb.sampleId
+    ) || DEFAULT_AMBIENT_PARAMS.sampleId;
     channelStrip.ambient = {
       ...DEFAULT_AMBIENT_PARAMS,
       ...rawAmb,

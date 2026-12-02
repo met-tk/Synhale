@@ -1,11 +1,11 @@
 # ========================================================
-# Synhale 2 - PowerShell Launcher
+# Synhale - PowerShell Launcher
 # ========================================================
-$Host.UI.RawUI.WindowTitle = "Synhale 2 - Acoustic Synthesizer"
+$Host.UI.RawUI.WindowTitle = "Synhale - Acoustic Synthesizer"
 Set-Location -Path $PSScriptRoot
 
 Write-Host "========================================================" -ForegroundColor Cyan
-Write-Host "  Synhale 2 - Acoustic Synthesizer Launcher" -ForegroundColor Cyan
+Write-Host "  Synhale - Acoustic Synthesizer Launcher" -ForegroundColor Cyan
 Write-Host "========================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -42,7 +42,7 @@ if (-not (Test-Path "node_modules")) {
 }
 
 Write-Host "[OK] Environment verified." -ForegroundColor Green
-Write-Host "[Info] Starting Synhale 2..." -ForegroundColor Green
+Write-Host "[Info] Starting Synhale..." -ForegroundColor Green
 Write-Host "[Info] The browser will open the available address shown below once the server is ready." -ForegroundColor Gray
 Write-Host ""
 

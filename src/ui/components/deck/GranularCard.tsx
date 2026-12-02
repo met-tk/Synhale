@@ -1,5 +1,5 @@
-import React from 'react';
-import { Sparkles, Disc } from 'lucide-react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { Sparkles, Disc, Upload, Loader2, X } from 'lucide-react';
 import {
   ChannelStripParams,
   DeepPartial,
@@ -18,10 +18,15 @@ import { BipolarFader } from '../fader';
 import { GrainSourceVisualizer } from './GrainSourceVisualizer';
 import { GrainEnvelopeScope } from './GrainEnvelopeScope';
 import {
-  GRANULAR_SAMPLE_LIST,
   GRANULAR_SAMPLE_PRESETS,
-  getSampleDuration
+  getSampleDuration,
+  registerCustomAudioSample
 } from '../../../audio/nodes/GranularSampleLibrary';
+import {
+  useCustomAudioSamples,
+  hydrateCustomAudioFromStorage
+} from '../../../audio/customAudioStore';
+import { useCustomAudioImport } from '../../hooks/useCustomAudioImport';
 import { SCALE_LIST } from '../../../audio/dsp/scaleQuantizer';
 import { SourceCardShell, getSourceCardThemeClasses } from './SourceCardShell';
 
@@ -102,16 +107,60 @@ export const GranularCard: React.FC<GranularCardProps> = ({
   const { innerCardClass, innerGridClass, faderBayClass } = getSourceCardThemeClasses(isDark);
 
   const sampleDurationGetter = propGetSampleDuration ?? getSampleDuration;
+  const customSamples = useCustomAudioSamples();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    void hydrateCustomAudioFromStorage(registerCustomAudioSample);
+  }, []);
+
+  const availableSamples = useMemo(() => {
+    const builtIn = Object.values(GRANULAR_SAMPLE_PRESETS).filter(s => s.category !== 'Custom');
+    const custom = customSamples.map(c => ({
+      id: c.id,
+      name: c.name,
+      enName: c.enName,
+      category: 'Custom' as const,
+      baseFreq: 261.63,
+      rootNote: 'C 4 +00',
+      description: `${c.fileName} (${c.duration.toFixed(2)}s)`,
+      duration: c.duration
+    }));
+    return [...builtIn, ...custom];
+  }, [customSamples]);
+
+  const {
+    isImporting,
+    importError,
+    clearImportError,
+    importFiles
+  } = useCustomAudioImport({
+    onImported: importedId => updateGranular({ sampleId: importedId })
+  });
+
+  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget;
+    const files = inputEl.files;
+    try {
+      await importFiles(files);
+    } finally {
+      inputEl.value = '';
+    }
+  };
 
   // Stable identity across parent re-renders (modulation ticks) so the
   // GrainSourceVisualizer rAF loop is not torn down and rebuilt every frame.
   const resolvedSampleId = granularParams.sampleId || 'handpan';
-  const sampleMetadata = React.useMemo(() => ({
-    sampleRate: 44100,
-    channels: 2,
-    duration: sampleDurationGetter(resolvedSampleId) ?? GRANULAR_SAMPLE_PRESETS[resolvedSampleId]?.duration ?? 3.6,
-    name: GRANULAR_SAMPLE_PRESETS[resolvedSampleId]?.name ?? 'Handpan'
-  }), [sampleDurationGetter, resolvedSampleId]);
+  const customMatch = useMemo(
+    () => customSamples.find(c => c.id === resolvedSampleId),
+    [customSamples, resolvedSampleId]
+  );
+  const sampleMetadata = useMemo(() => ({
+    sampleRate: customMatch?.sampleRate ?? 44100,
+    channels: customMatch?.channels ?? 2,
+    duration: customMatch?.duration ?? sampleDurationGetter(resolvedSampleId) ?? GRANULAR_SAMPLE_PRESETS[resolvedSampleId]?.duration ?? 3.6,
+    name: customMatch?.name ?? GRANULAR_SAMPLE_PRESETS[resolvedSampleId]?.name ?? 'Handpan'
+  }), [customMatch, sampleDurationGetter, resolvedSampleId]);
 
   return (
     <SourceCardShell
@@ -193,9 +242,10 @@ export const GranularCard: React.FC<GranularCardProps> = ({
               type="button"
               onClick={() => {
                 const curId = granularParams.sampleId || 'handpan';
-                const idx = GRANULAR_SAMPLE_LIST.findIndex(s => s.id === curId);
-                const prevIdx = (idx - 1 + GRANULAR_SAMPLE_LIST.length) % GRANULAR_SAMPLE_LIST.length;
-                updateGranular({ sampleId: GRANULAR_SAMPLE_LIST[prevIdx].id });
+                const idx = availableSamples.findIndex(s => s.id === curId);
+                const safeIdx = idx === -1 ? 0 : idx;
+                const prevIdx = (safeIdx - 1 + availableSamples.length) % availableSamples.length;
+                updateGranular({ sampleId: availableSamples[prevIdx].id });
               }}
               title="上一个采样"
               aria-label="Previous Sample"
@@ -213,7 +263,7 @@ export const GranularCard: React.FC<GranularCardProps> = ({
                 isDark ? 'border-neutral-800 bg-neutral-900 text-sky-300 hover:border-neutral-700' : 'border-neutral-200 bg-slate-50 text-sky-700 hover:border-neutral-300'
               }`}
             >
-              {GRANULAR_SAMPLE_LIST.map(sample => (
+              {availableSamples.map(sample => (
                 <option key={sample.id} value={sample.id}>
                   {sample.name} ({sample.category})
                 </option>
@@ -223,9 +273,10 @@ export const GranularCard: React.FC<GranularCardProps> = ({
               type="button"
               onClick={() => {
                 const curId = granularParams.sampleId || 'handpan';
-                const idx = GRANULAR_SAMPLE_LIST.findIndex(s => s.id === curId);
-                const nextIdx = (idx + 1) % GRANULAR_SAMPLE_LIST.length;
-                updateGranular({ sampleId: GRANULAR_SAMPLE_LIST[nextIdx].id });
+                const idx = availableSamples.findIndex(s => s.id === curId);
+                const safeIdx = idx === -1 ? 0 : idx;
+                const nextIdx = (safeIdx + 1) % availableSamples.length;
+                updateGranular({ sampleId: availableSamples[nextIdx].id });
               }}
               title="下一个采样"
               aria-label="Next Sample"
@@ -234,6 +285,41 @@ export const GranularCard: React.FC<GranularCardProps> = ({
               }`}
             >
               &gt;
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".wav,.mp3,.ogg,.flac,.aac,.m4a,audio/*"
+              multiple
+              onChange={handleFileInputChange}
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              data-testid={`granular-import-input-${sourceId}`}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                clearImportError();
+                fileInputRef.current?.click();
+              }}
+              disabled={isImporting}
+              aria-label="Import Custom Audio"
+              title="导入本地音频素材"
+              data-testid={`granular-import-btn-${sourceId}`}
+              className={`p-1 rounded border transition-colors cursor-pointer ${
+                isImporting
+                  ? 'opacity-50 cursor-wait border-neutral-800 bg-neutral-900 text-cyan-400'
+                  : isDark
+                    ? 'border-neutral-800 bg-neutral-900 text-cyan-400 hover:bg-neutral-800 hover:border-cyan-500/60'
+                    : 'border-neutral-200 bg-slate-100 text-cyan-700 hover:bg-slate-200 hover:border-cyan-400'
+              }`}
+            >
+              {isImporting ? (
+                <Loader2 size={10} strokeWidth={2} className="animate-spin" />
+              ) : (
+                <Upload size={10} strokeWidth={2} />
+              )}
             </button>
           </div>
         </div>
@@ -287,6 +373,27 @@ export const GranularCard: React.FC<GranularCardProps> = ({
           </div>
         </div>
       </div>
+
+      {importError && (
+        <div
+          role="alert"
+          className={`mb-2.5 px-2 py-1 rounded border flex items-center justify-between gap-2 text-[9px] font-mono ${
+            isDark
+              ? 'border-rose-500/50 bg-rose-950/40 text-rose-300'
+              : 'border-rose-300 bg-rose-50 text-rose-700'
+          }`}
+        >
+          <span className="truncate">{importError}</span>
+          <button
+            type="button"
+            onClick={clearImportError}
+            aria-label="Dismiss import error"
+            className="p-0.5 rounded hover:opacity-80 shrink-0"
+          >
+            <X size={10} strokeWidth={2} />
+          </button>
+        </div>
+      )}
 
       {/* Harmonic Scale Quantizer Pill Bar */}
       <div className={`mb-3 p-1.5 rounded-lg border transition-colors ${

@@ -414,7 +414,8 @@ export type AmbientSoundscapeId =
   | 'monasteryChant'
   | 'deepGeothermal'
   | 'ancientGlacier'
-  | 'stellarDust';
+  | 'stellarDust'
+  | (string & {});
 
 export interface AmbientSoundscapeParams {
   sampleId: AmbientSoundscapeId;

@@ -1,7 +1,9 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { useTheme } from '../../theme';
 import { readAccent, readAccentRgb } from '../../theme/deckPalette';
-import { getCachedSamplePeaks, registerCustomAudioSample, getSampleDuration, MAX_IMPORTED_AUDIO_BYTES } from '../../../audio/nodes/GranularSampleLibrary';
+import { getCachedSamplePeaks, getSampleDuration } from '../../../audio/nodes/GranularSampleLibrary';
+import { useCustomAudioSamples } from '../../../audio/customAudioStore';
+import { useCustomAudioImport } from '../../hooks/useCustomAudioImport';
 import type { ParticleVisualGrain } from '../../../audio/nodes/GranularChannel';
 import { getPerformanceBudget, capDpr, createBudgetFrameGate } from '../../../performance/budget';
 
@@ -48,24 +50,18 @@ export const GrainSourceVisualizer: React.FC<GrainSourceVisualizerProps> = ({
 
   const [activeDragTarget, setActiveDragTarget] = useState<'playhead' | 'rangeStart' | 'rangeEnd' | null>(null);
   const [isDragOverFile, setIsDragOverFile] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
-  const [importError, setImportError] = useState<string | null>(null);
-  const importingRef = useRef(false);
-  const mountedRef = useRef(true);
-  const importContextRef = useRef<AudioContext | null>(null);
   const hoverPositionRef = useRef<number | null>(null);
   const renderRef = useRef<() => void>(() => {});
   const sizeRef = useRef<{ w: number; h: number; dpr: number }>({ w: 0, h: 0, dpr: 1 });
+  const customSamples = useCustomAudioSamples();
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      const ctx = importContextRef.current;
-      importContextRef.current = null;
-      if (ctx) void ctx.close().catch(() => {});
-    };
-  }, []);
+  const {
+    isImporting,
+    importError,
+    importFiles
+  } = useCustomAudioImport({
+    onImported: newSampleId => onCustomSampleLoaded?.(newSampleId)
+  });
 
   // Resize canvas to match container's actual pixel width
   useEffect(() => {
@@ -445,7 +441,7 @@ export const GrainSourceVisualizer: React.FC<GrainSourceVisualizerProps> = ({
     return () => {
       if (animId) cancelAnimationFrame(animId);
     };
-  }, [sampleId, position, positionJitter, rangeStart, rangeEnd, isPlaying, bypass, getLiveGrains, getAudioCurrentTime, isDark, duration, sampleMetadata]);
+  }, [sampleId, position, positionJitter, rangeStart, rangeEnd, isPlaying, bypass, getLiveGrains, getAudioCurrentTime, isDark, duration, sampleMetadata, customSamples]);
 
   // Interactive Playhead & Range Scrubbing Handlers (D30 & D29)
   const handlePointerDown = (e: React.PointerEvent) => {
@@ -540,47 +536,10 @@ export const GrainSourceVisualizer: React.FC<GrainSourceVisualizerProps> = ({
     e.stopPropagation();
     setIsDragOverFile(false);
 
-    const files = e.dataTransfer.files;
+    const files = e.dataTransfer?.files;
     if (!files || files.length === 0) return;
 
-    const file = files[0];
-    if (importingRef.current) return;
-    if (!file.name.match(/\.(wav|mp3|ogg|flac|aac|m4a)$/i)) {
-      setImportError('请选择 WAV、MP3、OGG、FLAC、AAC 或 M4A 音频。');
-      return;
-    }
-    if (file.size > MAX_IMPORTED_AUDIO_BYTES) {
-      setImportError('音频文件不能超过 64 MB，请先裁剪所需片段。');
-      return;
-    }
-    importingRef.current = true;
-    setIsImporting(true);
-    setImportError(null);
-
-    let tempCtx: AudioContext | null = null;
-    try {
-      const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtxClass) throw new Error('当前环境不支持音频导入。');
-      const arrayBuffer = await file.arrayBuffer();
-      if (!mountedRef.current) return;
-      tempCtx = new AudioCtxClass();
-      importContextRef.current = tempCtx;
-      const decodedBuffer = await tempCtx.decodeAudioData(arrayBuffer);
-      if (!mountedRef.current) return;
-
-      const registered = registerCustomAudioSample(tempCtx, file.name, decodedBuffer);
-      onCustomSampleLoaded?.(registered.id);
-    } catch (err) {
-      if (mountedRef.current) setImportError(err instanceof Error && !(err instanceof DOMException)
-        ? err.message : '无法读取该音频，请检查文件后重试。');
-    } finally {
-      if (tempCtx && importContextRef.current === tempCtx) {
-        importContextRef.current = null;
-        void tempCtx.close().catch(() => {});
-      }
-      importingRef.current = false;
-      if (mountedRef.current) setIsImporting(false);
-    }
+    await importFiles([files[0]]);
   };
 
   return (

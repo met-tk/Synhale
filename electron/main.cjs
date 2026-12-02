@@ -170,6 +170,10 @@ if (!gotTheLock) {
       }
     });
   });
+
+  app.on('will-quit', () => {
+    app.releaseSingleInstanceLock?.();
+  });
 }
 
 app.on('window-all-closed', () => {

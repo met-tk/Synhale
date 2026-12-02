@@ -27,6 +27,11 @@ import { AmbientSoundscapeId } from '../../types/audio';
 import { getPerformanceBudget } from '../../performance/budget';
 import { AudioBufferCache } from '../dsp/audioBufferCache';
 import { fadeLoopBoundary } from '../dsp/loopBoundary';
+import {
+  hasCustomAudioSample,
+  getOrCreateAmbientLoopBuffer,
+  clearDerivedAmbientLoopCache
+} from '../customAudioStore';
 
 export interface AmbientSoundscapeMetadata {
   id: AmbientSoundscapeId;
@@ -1086,6 +1091,7 @@ export function clearAmbientSoundscapeCache(): void {
   cacheGeneration++;
   realAudioBufferCache.clear();
   inFlightLoads.clear();
+  clearDerivedAmbientLoopCache();
 }
 
 /**
@@ -1202,6 +1208,12 @@ export async function equalizeBufferLoudness(
   }
 }
 
+function resolveAmbientId(id: AmbientSoundscapeId): AmbientSoundscapeId {
+  return Object.prototype.hasOwnProperty.call(LEGACY_AMBIENT_MAP, id)
+    ? LEGACY_AMBIENT_MAP[id]
+    : id;
+}
+
 /**
  * Asynchronously fetches and decodes an authentic real natural audio file from disk.
  * Applies automatic waveform RMS loudness equalization and stores in realAudioBufferCache.
@@ -1211,7 +1223,12 @@ export async function loadRealAmbientAudioBuffer(
   ctx: BaseAudioContext,
   id: AmbientSoundscapeId
 ): Promise<AudioBuffer | null> {
-  const resolvedId: AmbientSoundscapeId = LEGACY_AMBIENT_MAP[id] || id;
+  const resolvedId: AmbientSoundscapeId = resolveAmbientId(id);
+
+  if (hasCustomAudioSample(resolvedId)) {
+    return getOrCreateAmbientLoopBuffer(ctx, resolvedId);
+  }
+
   const cacheKey = `${resolvedId}-${ctx.sampleRate || 44100}`;
 
   if (realAudioBufferCache.has(cacheKey)) {
@@ -1263,7 +1280,13 @@ export function getAmbientSoundscapeBuffer(
   ctx: BaseAudioContext,
   id: AmbientSoundscapeId
 ): AudioBuffer {
-  const resolvedId: AmbientSoundscapeId = LEGACY_AMBIENT_MAP[id] || id;
+  const resolvedId: AmbientSoundscapeId = resolveAmbientId(id);
+
+  if (hasCustomAudioSample(resolvedId)) {
+    const customBuf = getOrCreateAmbientLoopBuffer(ctx, resolvedId);
+    if (customBuf) return customBuf;
+  }
+
   const cacheKey = `${resolvedId}-${ctx.sampleRate || 44100}`;
 
   if (realAudioBufferCache.has(cacheKey)) {

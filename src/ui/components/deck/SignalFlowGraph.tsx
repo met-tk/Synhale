@@ -929,134 +929,219 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
         </div>
 
         {/* Branch 2: Processing Chain Pipeline (Dual-Lane Multi-Chain or Legacy Single-Chain Grid) - 8 cols */}
-        {isMultiLaneMode ? (
-          <div className="md:col-span-8 flex flex-col gap-2 min-w-0">
-            {/* ======================================================== */}
-            {/* LANE A: Core Tone & Shaper Strip                         */}
-            {/* ======================================================== */}
-            <div
-              data-lane-drop="laneA"
-              onDragOver={(e) => handleLaneContainerDragOver(e, 'laneA', laneAOrder.length)}
-              onDrop={(e) => handleCommitDrop(e, 'laneA', laneAOrder.length)}
-              className={`flex items-stretch gap-1.5 p-1.5 rounded-lg border min-h-[66px] transition-colors min-w-0 ${
-                isDark ? 'border-sky-900/30 bg-sky-950/10' : 'border-sky-200/80 bg-sky-50/50'
-              }`}
-            >
-              <div className={`flex flex-col items-start justify-center gap-0.5 px-2 py-1 rounded border shrink-0 self-stretch ${
-                isDark ? 'bg-sky-950/70 border-sky-800/40' : 'bg-white border-sky-200 shadow-2xs'
-              }`}>
-                <span className={`text-[8px] font-mono font-bold ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
-                  LANE A
-                </span>
-                <span className={`text-[7px] font-mono ${isDark ? 'text-sky-400/70' : 'text-sky-600 font-semibold'}`}>
-                  {Math.round((effects.busLevelA ?? 1.0) * 100)}%
-                </span>
-              </div>
+        {isMultiLaneMode ? (() => {
+          const hasActiveLaneA = isPlaying
+            && (effects.busLevelA ?? 1.0) > 0
+            && (effects.busMix ?? 0.5) < 1.0
+            && sourcesList.some(id => isSourceActive(id) && (sourceRoutes[id as SoundSourceId] ?? 'laneA') === 'laneA');
+          const hasActiveLaneB = isPlaying
+            && (effects.busLevelB ?? 1.0) > 0
+            && (effects.busMix ?? 0.5) > 0.0
+            && sourcesList.some(id => isSourceActive(id) && (sourceRoutes[id as SoundSourceId] ?? 'laneA') === 'laneB');
+          const hasThruRoute = sourcesList.some(id => (sourceRoutes[id as SoundSourceId] ?? 'laneA') === 'thru');
+          const hasActiveThru = isPlaying
+            && sourcesList.some(id => isSourceActive(id) && (sourceRoutes[id as SoundSourceId] ?? 'laneA') === 'thru');
 
-              {laneAOrder.length === 0 ? (
+          return (
+            <div className="md:col-span-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 min-w-0">
+              {/* Left: Parallel Dual-Lane Effect Chains */}
+              <div className="flex-1 flex flex-col gap-2 min-w-0 self-stretch">
+                {/* ======================================================== */}
+                {/* LANE A: Core Tone & Shaper Strip                         */}
+                {/* ======================================================== */}
                 <div
-                  onDragOver={(e) => { e.preventDefault(); setDropTarget({ lane: 'laneA', targetIndex: 0 }); }}
-                  onDrop={(e) => handleCommitDrop(e, 'laneA', 0)}
-                  className={`flex-1 flex items-center justify-center p-3 rounded-lg border border-dashed text-[8.5px] font-mono transition-all ${
-                    dropTarget?.lane === 'laneA'
-                      ? (isDark
-                          ? 'border-sky-400 bg-sky-950/40 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.2)]'
-                          : 'border-sky-400 bg-sky-100/80 text-sky-800 shadow-xs')
-                      : isDark ? 'border-neutral-800/70 text-slate-500' : 'border-neutral-300 text-neutral-400'
+                  data-lane-drop="laneA"
+                  onDragOver={(e) => handleLaneContainerDragOver(e, 'laneA', laneAOrder.length)}
+                  onDrop={(e) => handleCommitDrop(e, 'laneA', laneAOrder.length)}
+                  className={`flex items-stretch gap-1.5 p-1.5 rounded-lg border min-h-[66px] transition-colors min-w-0 ${
+                    isDark ? 'border-sky-900/30 bg-sky-950/10' : 'border-sky-200/80 bg-sky-50/50'
                   }`}
                 >
-                  {dropTarget?.lane === 'laneA' ? '释放装载 BUS A' : '拖入 BUS A'}
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-1.5 flex-1 py-0.5 min-w-0">
-                  {laneAOrder.map((id, index) => {
-                    const isInsertHere = dropTarget?.lane === 'laneA' && dropTarget?.targetIndex === index;
-                    return (
-                      <React.Fragment key={`laneA-node-${id}`}>
-                        {isInsertHere && (
-                          <div
-                            key={`laneA-indicator-${index}`}
-                            className="w-1 h-12 -mx-0.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#38bdf8] animate-pulse shrink-0 z-10 self-center"
-                          />
-                        )}
-                        {renderEffectNode(id, index, 'laneA', laneAOrder.length)}
-                      </React.Fragment>
-                    );
-                  })}
-                  {dropTarget?.lane === 'laneA' && dropTarget?.targetIndex === laneAOrder.length && (
+                  <div className={`flex flex-col items-start justify-center gap-0.5 px-2 py-1 rounded border shrink-0 self-stretch ${
+                    isDark ? 'bg-sky-950/70 border-sky-800/40' : 'bg-white border-sky-200 shadow-2xs'
+                  }`}>
+                    <span className={`text-[8px] font-mono font-bold ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
+                      LANE A
+                    </span>
+                    <span className={`text-[7px] font-mono ${isDark ? 'text-sky-400/70' : 'text-sky-600 font-semibold'}`}>
+                      {Math.round((effects.busLevelA ?? 1.0) * 100)}%
+                    </span>
+                  </div>
+
+                  {laneAOrder.length === 0 ? (
                     <div
-                      key="laneA-indicator-tail"
-                      className="w-1 h-12 -mx-0.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#38bdf8] animate-pulse shrink-0 z-10 self-center"
-                    />
+                      onDragOver={(e) => { e.preventDefault(); setDropTarget({ lane: 'laneA', targetIndex: 0 }); }}
+                      onDrop={(e) => handleCommitDrop(e, 'laneA', 0)}
+                      className={`flex-1 flex items-center justify-center p-3 rounded-lg border border-dashed text-[8.5px] font-mono transition-all ${
+                        dropTarget?.lane === 'laneA'
+                          ? (isDark
+                              ? 'border-sky-400 bg-sky-950/40 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.2)]'
+                              : 'border-sky-400 bg-sky-100/80 text-sky-800 shadow-xs')
+                          : isDark ? 'border-neutral-800/70 text-slate-500' : 'border-neutral-300 text-neutral-400'
+                      }`}
+                    >
+                      {dropTarget?.lane === 'laneA' ? '释放装载 BUS A' : '拖入 BUS A'}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1.5 flex-1 py-0.5 min-w-0">
+                      {laneAOrder.map((id, index) => {
+                        const isInsertHere = dropTarget?.lane === 'laneA' && dropTarget?.targetIndex === index;
+                        return (
+                          <React.Fragment key={`laneA-node-${id}`}>
+                            {isInsertHere && (
+                              <div
+                                key={`laneA-indicator-${index}`}
+                                className="w-1 h-12 -mx-0.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#38bdf8] animate-pulse shrink-0 z-10 self-center"
+                              />
+                            )}
+                            {renderEffectNode(id, index, 'laneA', laneAOrder.length)}
+                          </React.Fragment>
+                        );
+                      })}
+                      {dropTarget?.lane === 'laneA' && dropTarget?.targetIndex === laneAOrder.length && (
+                        <div
+                          key="laneA-indicator-tail"
+                          className="w-1 h-12 -mx-0.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#38bdf8] animate-pulse shrink-0 z-10 self-center"
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
 
-            {/* ======================================================== */}
-            {/* LANE B: Space & Ambient Strip + Master Sum Output        */}
-            {/* ======================================================== */}
-            <div
-              data-lane-drop="laneB"
-              onDragOver={(e) => handleLaneContainerDragOver(e, 'laneB', laneBOrder.length)}
-              onDrop={(e) => handleCommitDrop(e, 'laneB', laneBOrder.length)}
-              className={`flex items-stretch gap-1.5 p-1.5 rounded-lg border min-h-[66px] transition-colors min-w-0 ${
-                isDark ? 'border-teal-900/30 bg-teal-950/10' : 'border-teal-200/80 bg-teal-50/50'
-              }`}
-            >
-              <div className={`flex flex-col items-start justify-center gap-0.5 px-2 py-1 rounded border shrink-0 self-stretch ${
-                isDark ? 'bg-teal-950/70 border-teal-800/40' : 'bg-white border-teal-200 shadow-2xs'
-              }`}>
-                <span className={`text-[8px] font-mono font-bold ${isDark ? 'text-teal-400' : 'text-teal-700'}`}>
-                  LANE B
-                </span>
-                <span className={`text-[7px] font-mono ${isDark ? 'text-teal-400/70' : 'text-teal-600 font-semibold'}`}>
-                  {Math.round((effects.busLevelB ?? 1.0) * 100)}%
-                </span>
-              </div>
-
-              {laneBOrder.length === 0 ? (
+                {/* ======================================================== */}
+                {/* LANE B: Space & Ambient Strip                            */}
+                {/* ======================================================== */}
                 <div
-                  onDragOver={(e) => { e.preventDefault(); setDropTarget({ lane: 'laneB', targetIndex: 0 }); }}
-                  onDrop={(e) => handleCommitDrop(e, 'laneB', 0)}
-                  className={`flex-1 flex items-center justify-center p-3 rounded-lg border border-dashed text-[8.5px] font-mono transition-all ${
-                    dropTarget?.lane === 'laneB'
-                      ? (isDark
-                          ? 'border-teal-400 bg-teal-950/40 text-teal-300 shadow-[0_0_12px_rgba(45,212,191,0.2)]'
-                          : 'border-teal-400 bg-teal-100/80 text-teal-800 shadow-xs')
-                      : isDark ? 'border-neutral-800/70 text-slate-500' : 'border-neutral-300 text-neutral-400'
+                  data-lane-drop="laneB"
+                  onDragOver={(e) => handleLaneContainerDragOver(e, 'laneB', laneBOrder.length)}
+                  onDrop={(e) => handleCommitDrop(e, 'laneB', laneBOrder.length)}
+                  className={`flex items-stretch gap-1.5 p-1.5 rounded-lg border min-h-[66px] transition-colors min-w-0 ${
+                    isDark ? 'border-teal-900/30 bg-teal-950/10' : 'border-teal-200/80 bg-teal-50/50'
                   }`}
                 >
-                  {dropTarget?.lane === 'laneB' ? '释放装载 BUS B' : '拖入 BUS B'}
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-1.5 flex-1 py-0.5 min-w-0">
-                  {laneBOrder.map((id, index) => {
-                    const isInsertHere = dropTarget?.lane === 'laneB' && dropTarget?.targetIndex === index;
-                    return (
-                      <React.Fragment key={`laneB-node-${id}`}>
-                        {isInsertHere && (
-                          <div
-                            key={`laneB-indicator-${index}`}
-                            className="w-1 h-12 -mx-0.5 rounded-full bg-teal-400 shadow-[0_0_10px_#2dd4bf] animate-pulse shrink-0 z-10 self-center"
-                          />
-                        )}
-                        {renderEffectNode(id, index, 'laneB', laneBOrder.length)}
-                      </React.Fragment>
-                    );
-                  })}
-                  {dropTarget?.lane === 'laneB' && dropTarget?.targetIndex === laneBOrder.length && (
+                  <div className={`flex flex-col items-start justify-center gap-0.5 px-2 py-1 rounded border shrink-0 self-stretch ${
+                    isDark ? 'bg-teal-950/70 border-teal-800/40' : 'bg-white border-teal-200 shadow-2xs'
+                  }`}>
+                    <span className={`text-[8px] font-mono font-bold ${isDark ? 'text-teal-400' : 'text-teal-700'}`}>
+                      LANE B
+                    </span>
+                    <span className={`text-[7px] font-mono ${isDark ? 'text-teal-400/70' : 'text-teal-600 font-semibold'}`}>
+                      {Math.round((effects.busLevelB ?? 1.0) * 100)}%
+                    </span>
+                  </div>
+
+                  {laneBOrder.length === 0 ? (
                     <div
-                      key="laneB-indicator-tail"
-                      className="w-1 h-12 -mx-0.5 rounded-full bg-teal-400 shadow-[0_0_10px_#2dd4bf] animate-pulse shrink-0 z-10 self-center"
-                    />
+                      onDragOver={(e) => { e.preventDefault(); setDropTarget({ lane: 'laneB', targetIndex: 0 }); }}
+                      onDrop={(e) => handleCommitDrop(e, 'laneB', 0)}
+                      className={`flex-1 flex items-center justify-center p-3 rounded-lg border border-dashed text-[8.5px] font-mono transition-all ${
+                        dropTarget?.lane === 'laneB'
+                          ? (isDark
+                              ? 'border-teal-400 bg-teal-950/40 text-teal-300 shadow-[0_0_12px_rgba(45,212,191,0.2)]'
+                              : 'border-teal-400 bg-teal-100/80 text-teal-800 shadow-xs')
+                          : isDark ? 'border-neutral-800/70 text-slate-500' : 'border-neutral-300 text-neutral-400'
+                      }`}
+                    >
+                      {dropTarget?.lane === 'laneB' ? '释放装载 BUS B' : '拖入 BUS B'}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1.5 flex-1 py-0.5 min-w-0">
+                      {laneBOrder.map((id, index) => {
+                        const isInsertHere = dropTarget?.lane === 'laneB' && dropTarget?.targetIndex === index;
+                        return (
+                          <React.Fragment key={`laneB-node-${id}`}>
+                            {isInsertHere && (
+                              <div
+                                key={`laneB-indicator-${index}`}
+                                className="w-1 h-12 -mx-0.5 rounded-full bg-teal-400 shadow-[0_0_10px_#2dd4bf] animate-pulse shrink-0 z-10 self-center"
+                              />
+                            )}
+                            {renderEffectNode(id, index, 'laneB', laneBOrder.length)}
+                          </React.Fragment>
+                        );
+                      })}
+                      {dropTarget?.lane === 'laneB' && dropTarget?.targetIndex === laneBOrder.length && (
+                        <div
+                          key="laneB-indicator-tail"
+                          className="w-1 h-12 -mx-0.5 rounded-full bg-teal-400 shadow-[0_0_10px_#2dd4bf] animate-pulse shrink-0 z-10 self-center"
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
-              )}
+              </div>
 
-              {/* Master Sum Node */}
+              {/* Center: Dual Bus Summing Connector (LANE A + LANE B [+ THRU] -> SUM OUT) */}
               <div
-                className={`flex flex-col justify-between p-1.5 rounded-lg border text-[9px] font-mono h-auto min-h-[56px] min-w-[70px] shrink-0 self-stretch transition-all ${
+                data-testid="dual-bus-convergence"
+                className="hidden sm:flex flex-col items-center justify-center gap-0.5 shrink-0"
+              >
+                <svg
+                  width={28}
+                  height={96}
+                  viewBox="0 0 28 96"
+                  className="overflow-visible"
+                  aria-label="Dual Bus Summing Connector"
+                >
+                  <defs>
+                    <style>{`
+                      @keyframes photonStream {
+                        from { stroke-dashoffset: 14; }
+                        to { stroke-dashoffset: 0; }
+                      }
+                      .photon-stream {
+                        animation: photonStream 0.65s linear infinite;
+                      }
+                    `}</style>
+                  </defs>
+                  <path
+                    data-testid="sum-path-laneA"
+                    data-active={hasActiveLaneA ? 'true' : 'false'}
+                    d="M 2 22 C 15 22, 15 48, 26 48"
+                    fill="none"
+                    stroke={hasActiveLaneA ? readAccent('400', '#38bdf8') : (isDark ? '#262626' : '#cbd5e1')}
+                    strokeWidth={hasActiveLaneA ? 1.6 : 1.0}
+                    strokeDasharray={hasActiveLaneA ? '3 3' : 'none'}
+                    className={hasActiveLaneA ? 'photon-stream' : ''}
+                  />
+                  {hasThruRoute && (
+                    <path
+                      data-testid="sum-path-thru"
+                      data-active={hasActiveThru ? 'true' : 'false'}
+                      d="M 2 48 L 26 48"
+                      fill="none"
+                      stroke={hasActiveThru ? '#94a3b8' : (isDark ? '#262626' : '#cbd5e1')}
+                      strokeWidth={hasActiveThru ? 1.4 : 1.0}
+                      strokeDasharray={hasActiveThru ? '3 3' : 'none'}
+                      className={hasActiveThru ? 'photon-stream' : ''}
+                    />
+                  )}
+                  <path
+                    data-testid="sum-path-laneB"
+                    data-active={hasActiveLaneB ? 'true' : 'false'}
+                    d="M 2 74 C 15 74, 15 48, 26 48"
+                    fill="none"
+                    stroke={hasActiveLaneB ? '#2dd4bf' : (isDark ? '#262626' : '#cbd5e1')}
+                    strokeWidth={hasActiveLaneB ? 1.6 : 1.0}
+                    strokeDasharray={hasActiveLaneB ? '3 3' : 'none'}
+                    className={hasActiveLaneB ? 'photon-stream' : ''}
+                  />
+                  <circle
+                    cx={26}
+                    cy={48}
+                    r={2}
+                    fill={isSignalFlowing ? '#10b981' : (isDark ? '#404040' : '#94a3b8')}
+                  />
+                </svg>
+                <span className={`text-[7.5px] font-mono uppercase tracking-tighter ${isSignalFlowing ? 'text-emerald-400 font-semibold' : 'text-slate-500'}`}>
+                  SUM
+                </span>
+              </div>
+
+              {/* Right: Master Sum Output Node at Dual-Bus Convergence */}
+              <div
+                data-testid="master-sum-out-node"
+                className={`flex flex-col justify-between p-1.5 rounded-lg border text-[9px] font-mono h-16 min-w-[74px] shrink-0 self-center transition-all ${
                   isDark
                     ? 'border-emerald-500/70 bg-[#090b10] text-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.08)]'
                     : 'border-emerald-500 bg-emerald-50 text-emerald-800'
@@ -1076,8 +1161,8 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
                 </span>
               </div>
             </div>
-          </div>
-        ) : (
+          );
+        })() : (
           <div className="md:col-span-8 flex flex-wrap items-center gap-1.5 py-1 min-w-0">
             {singleLaneOrder.map((id, index) => renderEffectNode(id, index))}
 
