@@ -9,13 +9,13 @@ const gradle = readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
 const nsh = readFileSync(path.resolve('build/installer.nsh'), 'utf8');
 const mainCjs = readFileSync(path.resolve('electron/main.cjs'), 'utf8');
 
-describe('Release 1.2.2 versioning and Windows packaging contracts', () => {
-  it('aligns version 1.2.2 across package.json, package-lock.json, and Android Gradle config', () => {
-    expect(pkg.version).toBe('1.2.2');
-    expect(pkgLock.version).toBe('1.2.2');
-    expect(pkgLock.packages[''].version).toBe('1.2.2');
-    expect(gradle).toMatch(/versionName\s+"1\.2\.2"/);
-    expect(gradle).toMatch(/versionCode\s+9\b/);
+describe('Release 1.2.3 versioning and Windows packaging contracts', () => {
+  it('aligns version 1.2.3 across package.json, package-lock.json, and Android Gradle config', () => {
+    expect(pkg.version).toBe('1.2.3');
+    expect(pkgLock.version).toBe('1.2.3');
+    expect(pkgLock.packages[''].version).toBe('1.2.3');
+    expect(gradle).toMatch(/versionName\s+"1\.2\.3"/);
+    expect(gradle).toMatch(/versionCode\s+10\b/);
   });
 
   it('excludes non-runtime node_modules, prunes Chromium locales, and standardizes artifact names', () => {

@@ -379,6 +379,17 @@ describe('Phase 2 Should-Fix Regressions (#9-#15)', () => {
         vi.advanceTimersByTime(350);
       });
 
+      // A hold only arms the gesture. Move before testing cleanup of a live drag.
+      expect(document.body.querySelectorAll('[data-effect-id="filter"]')).toHaveLength(1);
+      const hitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+      Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => filterCard });
+      try {
+        fireEvent.pointerMove(filterCard, { pointerId: 1, clientX: 60, clientY: 40 });
+      } finally {
+        if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest);
+        else Reflect.deleteProperty(document, 'elementFromPoint');
+      }
+
       // Floating ghost clone attached to body
       const ghosts = Array.from(document.body.querySelectorAll('[data-effect-id="filter"]'))
         .filter(el => (el as HTMLElement).style.position === 'fixed');

@@ -44,6 +44,12 @@ const dispatchDragEvent = (
   return ev;
 };
 
+const touchPointer = (target: Element, type: 'pointerdown' | 'pointermove' | 'pointerup', pointerId: number, clientX: number, clientY: number) => {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY });
+  Object.defineProperties(event, { pointerType: { value: 'touch' }, pointerId: { value: pointerId } });
+  fireEvent(target, event);
+};
+
 describe('Effect Rack & SignalFlowGraph Drag-and-Drop Reorder and No-Tap-Lift Contracts', () => {
   it('never lifts or triggers drag pre-action when clicking effect card headers, source card headers, or lane containers', () => {
     const originalMaxTouchPoints = navigator.maxTouchPoints;
@@ -71,16 +77,27 @@ describe('Effect Rack & SignalFlowGraph Drag-and-Drop Reorder and No-Tap-Lift Co
       const oscAHeader = screen.getByText('OSC A Wavetable').closest('[draggable="true"]')!;
       const laneAContainer = container.querySelector('[data-lane-drop-zone="laneA"]')!;
 
-      fireEvent.click(driveHeader);
-      fireEvent.click(filterHeader);
+      for (const header of [driveHeader, filterHeader, oscAHeader]) {
+        fireEvent.mouseDown(header);
+        expect(header.className).not.toContain('cursor-grabbing');
+        expect(onDragModuleChange).not.toHaveBeenCalled();
+        fireEvent.mouseUp(header);
+        fireEvent.click(header);
+      }
       fireEvent.click(filterCard);
-      fireEvent.click(oscAHeader);
       fireEvent.click(laneAContainer);
 
       expect(onDragModuleChange).not.toHaveBeenCalled();
       expect(driveCard.className).not.toContain('opacity-30');
       expect(filterCard.className).not.toContain('border-dashed');
       expect(screen.queryByTestId('drag-insertion-line')).toBeNull();
+
+      for (const header of [driveHeader, oscAHeader]) {
+        fireEvent.dragStart(header, { dataTransfer: { setData: vi.fn() } });
+        expect(header.classList.contains('cursor-grabbing')).toBe(true);
+        fireEvent.dragEnd(header);
+        expect(header.classList.contains('cursor-grab')).toBe(true);
+      }
     } finally {
       Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: originalMaxTouchPoints });
     }
@@ -339,27 +356,18 @@ describe('Effect Rack & SignalFlowGraph Drag-and-Drop Reorder and No-Tap-Lift Co
       );
 
       const gainHeader = screen.getByTestId('effect-rack-slot-gain').querySelector('[draggable="true"]')!;
-      const pDown = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 100, clientY: 200 });
-      Object.defineProperty(pDown, 'pointerType', { value: 'touch' });
-      Object.defineProperty(pDown, 'pointerId', { value: 11 });
-      act(() => {
-        gainHeader.dispatchEvent(pDown);
-      });
-
-      act(() => {
-        vi.advanceTimersByTime(260);
-      });
-
-      const pMove = new MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 100, clientY: 230 });
-      Object.defineProperty(pMove, 'pointerType', { value: 'touch' });
-      Object.defineProperty(pMove, 'pointerId', { value: 11 });
-      act(() => {
-        gainHeader.dispatchEvent(pMove);
-      });
-
       const getFixedGhosts = () =>
         Array.from(document.body.children).filter(el => (el as HTMLElement).style.position === 'fixed');
+      touchPointer(gainHeader, 'pointerdown', 11, 100, 200);
+      act(() => { vi.advanceTimersByTime(260); });
+      touchPointer(gainHeader, 'pointermove', 11, 101, 202);
+      expect(fireEvent.dragStart(gainHeader)).toBe(false);
+      expect(onDragModuleChange).not.toHaveBeenCalled();
+      expect(getFixedGhosts()).toHaveLength(0);
+
+      touchPointer(gainHeader, 'pointermove', 11, 100, 230);
       expect(getFixedGhosts().length).toBe(1);
+      expect(gainHeader.classList.contains('cursor-grabbing')).toBe(true);
 
       act(() => {
         fireEvent.blur(window);
@@ -367,12 +375,7 @@ describe('Effect Rack & SignalFlowGraph Drag-and-Drop Reorder and No-Tap-Lift Co
       expect(getFixedGhosts().length).toBe(0);
       expect(onDragModuleChange).toHaveBeenLastCalledWith(null);
 
-      const pUp = new MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 100, clientY: 230 });
-      Object.defineProperty(pUp, 'pointerType', { value: 'touch' });
-      Object.defineProperty(pUp, 'pointerId', { value: 11 });
-      act(() => {
-        gainHeader.dispatchEvent(pUp);
-      });
+      touchPointer(gainHeader, 'pointerup', 11, 100, 230);
 
       expect(onRemoveEffectFromLane).not.toHaveBeenCalled();
       expect(onLaneReorder).not.toHaveBeenCalled();
@@ -391,12 +394,7 @@ describe('Effect Rack & SignalFlowGraph Drag-and-Drop Reorder and No-Tap-Lift Co
       );
 
       const filterNode = container.querySelector('[data-effect-id="filter"]') as HTMLElement;
-      const sgDown = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 });
-      Object.defineProperty(sgDown, 'pointerType', { value: 'touch' });
-      Object.defineProperty(sgDown, 'pointerId', { value: 22 });
-      act(() => {
-        filterNode.dispatchEvent(sgDown);
-      });
+      touchPointer(filterNode, 'pointerdown', 22, 40, 40);
 
       act(() => {
         vi.advanceTimersByTime(100);
@@ -409,14 +407,17 @@ describe('Effect Rack & SignalFlowGraph Drag-and-Drop Reorder and No-Tap-Lift Co
       );
       expect(sgGhostsAfterEsc.length).toBe(0);
 
-      // SignalFlowGraph: blur after ghost spawn clears ghost immediately
-      const sgDown2 = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 });
-      Object.defineProperty(sgDown2, 'pointerType', { value: 'touch' });
-      Object.defineProperty(sgDown2, 'pointerId', { value: 23 });
-      act(() => {
-        filterNode.dispatchEvent(sgDown2);
-        vi.advanceTimersByTime(300);
-      });
+      // Holding or jittering in place must not lift the node.
+      touchPointer(filterNode, 'pointerdown', 23, 40, 40);
+      act(() => { vi.advanceTimersByTime(300); });
+      touchPointer(filterNode, 'pointermove', 23, 41, 42);
+      expect(fireEvent.dragStart(filterNode)).toBe(false);
+      expect(filterNode.className).not.toContain('cursor-grabbing');
+      expect(getFixedGhosts()).toHaveLength(0);
+
+      // Moving after the hold starts a drag and blur removes its preview.
+      touchPointer(filterNode, 'pointermove', 23, 60, 40);
+      expect(filterNode.classList.contains('cursor-grabbing')).toBe(true);
       expect(
         Array.from(document.body.querySelectorAll('[data-effect-id="filter"]')).filter(
           el => (el as HTMLElement).style.position === 'fixed'

@@ -452,4 +452,10 @@ input, textarea {
   .synhale-deck-fit {
     zoom: var(--deck-fit-zoom, 0.42);
   }
+
+  /* Reflow soundscape controls at the available width so the rail's zoom
+     does not shrink the category tabs and sample names on touch screens. */
+  .synhale-deck-fit .soundscape-browser {
+    zoom: calc(1 / var(--deck-fit-zoom, 1));
+  }
 }

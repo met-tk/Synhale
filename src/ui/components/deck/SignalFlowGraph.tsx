@@ -81,16 +81,15 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
     isDraggingRef.current = Boolean(draggedItem || controlledDraggingItem);
   }, [draggedItem, controlledDraggingItem]);
 
-  // Touch / Pointer-based long-press drag state (Android / iOS touchscreens
-  // do NOT fire HTML5 dragstart/dragover, so we replicate the whole pipeline
-  // with Pointer Events. A 320ms long-press arms the drag; further pointer
-  // movement tracks a floating ghost and locates the nearest drop slot.)
+  // A stationary touch or pen hold only arms the gesture. Wait for movement
+  // before showing a ghost, changing the node state or vibrating.
   const touchDragRef = useRef<{
     pointerId: number;
     id: string;
     sourceLane: 'laneA' | 'laneB';
     startX: number;
     startY: number;
+    armed: boolean;
     dragging: boolean;
     ghostEl: HTMLElement | null;
     sourceEl: HTMLElement | null;
@@ -197,6 +196,7 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
       sourceLane: lane,
       startX: e.clientX,
       startY: e.clientY,
+      armed: false,
       dragging: false,
       ghostEl: null,
       sourceEl: e.currentTarget,
@@ -205,7 +205,21 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
 
     longPressTimerRef.current = setTimeout(() => {
       const st = touchDragRef.current;
-      if (!st || st.dragging) return;
+      if (st) st.armed = true;
+    }, 280);
+  };
+
+  const handleEffectPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = touchDragRef.current;
+    if (!st || e.pointerId !== st.pointerId) return;
+
+    if (!st.dragging) {
+      const dist = Math.hypot(e.clientX - st.startX, e.clientY - st.startY);
+      if (!st.armed) {
+        if (dist > 8) teardownTouchDrag();
+        return;
+      }
+      if (dist <= 6) return;
       st.dragging = true;
       setDraggedItem({ id: st.id, sourceLane: st.sourceLane });
       if (st.sourceEl && typeof document !== 'undefined') {
@@ -229,22 +243,6 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
           (navigator as any).vibrate(15);
         }
       } catch { /* noop */ }
-    }, 280);
-  };
-
-  const handleEffectPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const st = touchDragRef.current;
-    if (!st || e.pointerId !== st.pointerId) return;
-
-    const dx = e.clientX - st.startX;
-    const dy = e.clientY - st.startY;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-
-    if (!st.dragging) {
-      if (dist > 8) {
-        teardownTouchDrag();
-      }
-      return;
     }
 
     if (e.cancelable) e.preventDefault();
@@ -496,6 +494,10 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
 
   // Drag and Drop event handlers (unified payload shared with HardwareDeck & App Staging Bay)
   const handleDragStart = (e: React.DragEvent, id: string, lane: 'laneA' | 'laneB', effectName: string) => {
+    if (touchDragRef.current) {
+      e.preventDefault();
+      return;
+    }
     isDraggingRef.current = true;
     setDraggedItem({ id, sourceLane: lane });
     const unified = {
@@ -868,7 +870,7 @@ export const SignalFlowGraph: React.FC<SignalFlowGraphProps> = ({
         onPointerMove={handleEffectPointerMove}
         onPointerUp={handleEffectPointerUp}
         onPointerCancel={handleEffectPointerCancel}
-        className={`group relative flex flex-col justify-between p-1.5 rounded-lg border text-[9px] font-mono h-14 w-full transition-colors cursor-grab active:cursor-grabbing select-none touch-none ${getNodeClass(active, isDraggingThis)}`}
+        className={`group relative flex flex-col justify-between p-1.5 rounded-lg border text-[9px] font-mono h-14 w-full transition-colors select-none touch-none ${isDraggingThis ? 'cursor-grabbing' : 'cursor-grab'} ${getNodeClass(active, isDraggingThis)}`}
       >
         {/* Top Header Bar */}
         <div className="flex items-center justify-between pointer-events-none">

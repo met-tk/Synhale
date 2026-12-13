@@ -135,6 +135,7 @@ export const SourceCardShell: React.FC<SourceCardShellProps> = ({
   children
 }) => {
   const { cardContainerClass, cardHeaderBorderClass, cardTitleClass, cardSubTitleClass } = getSourceCardThemeClasses(isDark);
+  const isDragging = draggingItem?.sourceId === sourceId;
   const powerButtonClass = `p-1.5 rounded transition-colors ${
     isDark
       ? isBypass
@@ -151,7 +152,7 @@ export const SourceCardShell: React.FC<SourceCardShellProps> = ({
       className={`relative rounded-lg border p-3 transition-opacity ${className} ${cardContainerClass} ${
         isBypass ? 'opacity-40' : 'opacity-100'
       } ${
-        draggingItem?.sourceId === sourceId ? 'opacity-30 border-dashed border-sky-400/60' : ''
+        isDragging ? 'opacity-30 border-dashed border-sky-400/60' : ''
       }`}
     >
       {/* Strip Header */}
@@ -160,7 +161,7 @@ export const SourceCardShell: React.FC<SourceCardShellProps> = ({
         onDragStart={onSourceDragStart(sourceId, sourceType, `${typeName}${instanceSuffix}`)}
         onDragEnd={onDragEnd}
         title="拖至上方复制或删除"
-        className={`flex items-center justify-between mb-3 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
+        className={`flex items-center justify-between mb-3 border-b pb-1.5 select-none hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass} ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
         <div className="flex items-center gap-2">
           {icon}

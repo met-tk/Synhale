@@ -865,7 +865,8 @@ export const HardwareDeck: React.FC<HardwareDeckProps> = ({
   }, []);
 
   const handleDragStart = (effectId: string, lane: 'laneA' | 'laneB', effectName: string) => (e: React.DragEvent) => {
-    if ((e.target as HTMLElement)?.closest?.('button, input, select, textarea, a, [role="slider"]')) {
+    // A native long-press dragstart must not bypass the touch movement threshold.
+    if (touchDragRef.current || (e.target as HTMLElement)?.closest?.('button, input, select, textarea, a, [role="slider"]')) {
       e.preventDefault();
       return;
     }

@@ -233,6 +233,7 @@ const EffectCardShell: React.FC<EffectCardShellProps> = ({
   const cardHeaderBorderClass = isDark ? 'border-neutral-800/80' : 'border-neutral-200';
   const cardTitleClass = isDark ? 'text-slate-200' : 'text-neutral-900';
   const cardSubTitleClass = isDark ? 'text-slate-400' : 'text-neutral-500';
+  const isDragging = draggingItem?.effectId === effectId;
 
   const targetLaneLabel = lane === 'laneA' ? 'BUS B' : 'BUS A';
   const targetLane = lane === 'laneA' ? 'laneB' : 'laneA';
@@ -264,7 +265,7 @@ const EffectCardShell: React.FC<EffectCardShellProps> = ({
       className={`relative rounded-lg border p-3 transition-colors duration-150 ${cardContainerClass} ${
         isBypass ? 'opacity-40' : 'opacity-100'
       } ${dragOverEffectId === effectId ? 'ring-2 ring-sky-400/80 border-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]' : ''} ${
-        draggingItem?.effectId === effectId ? 'opacity-30 border-dashed border-sky-400/60' : ''
+        isDragging ? 'opacity-30 border-dashed border-sky-400/60' : ''
       }`}
     >
       <div
@@ -276,7 +277,7 @@ const EffectCardShell: React.FC<EffectCardShellProps> = ({
         onPointerUp={onHeaderPointerUp}
         onPointerCancel={onHeaderPointerCancel}
         title="拖拽重排或跨总线"
-        className={`flex items-center justify-between mb-2 border-b pb-1.5 cursor-grab active:cursor-grabbing select-none touch-pan-y hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass}`}
+        className={`flex items-center justify-between mb-2 border-b pb-1.5 select-none touch-pan-y hover:bg-white/[0.02] rounded-t transition-colors ${cardHeaderBorderClass} ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
         <div className="flex items-center gap-2 min-w-0">
           {icon}

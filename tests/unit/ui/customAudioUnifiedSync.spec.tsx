@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../../../src/ui/theme';
 import { HardwareDeck } from '../../../src/ui/components/deck';
@@ -111,6 +111,51 @@ describe('Unified Custom Audio Import & Cross-Module Synchronization', () => {
     expect(Array.from(baseSelect.options).some(o => o.value === customEntry.id)).toBe(true);
     expect(Array.from(cloneSelect.options).some(o => o.value === customEntry.id)).toBe(true);
     expect(GRANULAR_SAMPLE_LIST.some(s => s.id === customEntry.id)).toBe(true);
+  });
+
+  it('keeps every ten imported sounds on a directly selectable page, including a partial last page', async () => {
+    setupMockDecodeContext();
+    render(
+      <ThemeProvider>
+        <HardwareDeck activeSources={['ambient', 'ambient_1']} />
+      </ThemeProvider>
+    );
+    const card = within(screen.getByTestId('sound-source-ambient'));
+    const clone = within(screen.getByTestId('sound-source-ambient_1'));
+    const input = card.getByTestId('ambient-import-input-ambient');
+    const files = Array.from({ length: 21 }, (_, i) => createAudioFile(`loop-${i + 1}.wav`, [i + 1]));
+    const importBatch = async (batch: File[]) => {
+      await act(async () => {
+        fireEvent.change(input, { target: { files: batch } });
+      });
+    };
+    const visibleSounds = () => within(card.getByRole('tabpanel')).getAllByRole('button').map(b => b.textContent);
+
+    await importBatch(files.slice(0, 10));
+    expect(card.getAllByRole('tab')).toHaveLength(13);
+    expect(card.getByRole('tab', { selected: true })).toHaveTextContent('121自定');
+    expect(visibleSounds()).toHaveLength(10);
+
+    await importBatch(files.slice(10, 11));
+    expect(card.getByRole('tab', { selected: true })).toHaveTextContent('131自定2');
+    expect(visibleSounds()).toEqual(['loop-11']);
+
+    await importBatch(files.slice(11));
+    const tabs = card.getAllByRole('tab');
+    expect(tabs).toHaveLength(15);
+    expect(tabs[14]).toHaveTextContent('141自定3');
+    expect(tabs[14]).toHaveAttribute('aria-selected', 'true');
+    expect(visibleSounds()).toEqual(['loop-21']);
+    expect(clone.getByText('PAGE 1/15')).toBeInTheDocument();
+
+    fireEvent.click(tabs[12]);
+    expect(visibleSounds()).toEqual(files.slice(0, 10).map(f => f.name.slice(0, -4)));
+    fireEvent.keyDown(tabs[12], { key: 'ArrowRight' });
+    expect(tabs[13]).toHaveFocus();
+    expect(visibleSounds()).toEqual(files.slice(10, 20).map(f => f.name.slice(0, -4)));
+    fireEvent.keyDown(tabs[13], { key: 'End' });
+    expect(tabs[14]).toHaveFocus();
+    expect(visibleSounds()).toEqual(['loop-21']);
   });
 
   it('syncs Granular-imported audio into Ambient cards and preserves stereo M/S balance for mono uploads', async () => {

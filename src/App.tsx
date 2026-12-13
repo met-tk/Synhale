@@ -352,6 +352,7 @@ function SynhaleApp(): React.JSX.Element {
   soundStateRef.current = { channelStrip, effects, modulationRoutes };
 
   const [isDeckOpen, setIsDeckOpen] = useState<boolean>(false);
+  const deckDrawerRef = useRef<HTMLDivElement>(null);
   const [draggingModule, setDraggingModule] = useState<DraggingModule>(null);
   const [stagedEffectIds, setStagedEffectIds] = useState<string[]>([]);
   const stagedEffectIdsRef = useRef<string[]>(stagedEffectIds);
@@ -1891,16 +1892,19 @@ function SynhaleApp(): React.JSX.Element {
   // remains available for detail work. Floor of 0.36 keeps text above the
   // legibility cliff — narrower devices pan the remainder instead.
   useEffect(() => {
-    if (!isDeckOpen) return;
+    const drawer = deckDrawerRef.current;
+    if (!isDeckOpen || !drawer) return;
     const applyFitZoom = () => {
-      // Measure the drawer's clientWidth (excludes the vertical scrollbar) so
-      // the zoomed rail fills the true usable width on every device.
-      const drawer = document.querySelector('.synhale-deck-scope');
-      const available = (drawer ? drawer.clientWidth : window.innerWidth) - 32; // p-4 both sides
+      const available = drawer.clientWidth - 32; // p-4 both sides, excluding the scrollbar
       const fit = Math.min(1, Math.max(0.36, available / 900));
-      document.documentElement.style.setProperty('--deck-fit-zoom', String(fit));
+      drawer.style.setProperty('--deck-fit-zoom', String(fit));
     };
     applyFitZoom();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(applyFitZoom);
+      observer.observe(drawer);
+      return () => observer.disconnect();
+    }
     window.addEventListener('resize', applyFitZoom);
     return () => window.removeEventListener('resize', applyFitZoom);
   }, [isDeckOpen]);
@@ -2764,6 +2768,7 @@ function SynhaleApp(): React.JSX.Element {
 
           {/* Slide-Up Hardware Deck Console Drawer */}
           <div
+            ref={deckDrawerRef}
             role="dialog"
             aria-label="声学调制台 · Console"
             onDragOver={(e) => {
