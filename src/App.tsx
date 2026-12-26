@@ -126,6 +126,7 @@ import {
 } from './types/audio';
 import { DEFAULT_MODULATION_ROUTES } from './ui/components/deck/HardwareDeck';
 import { useBackDismiss, useModalDialog } from './ui/hooks/useModalDialog';
+import { useAppUpdate } from './ui/hooks/useAppUpdate';
 import { getPerformanceBudget, capDpr, isMobileRuntime } from './performance/budget';
 
 const INITIAL_SNAPSHOT: BreathClockSnapshot = {
@@ -386,6 +387,7 @@ function SynhaleApp(): React.JSX.Element {
 
   // Settings & Breath Cue State
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
+  const update = useAppUpdate();
   const [cueSettings, setCueSettings] = useState<BreathCueSettings>(() => loadCueSettings());
   const cueSettingsRef = useRef<BreathCueSettings>(cueSettings);
   cueSettingsRef.current = cueSettings;
@@ -2013,10 +2015,14 @@ function SynhaleApp(): React.JSX.Element {
                 ? 'border-neutral-700/80 bg-neutral-900/90 text-neutral-300 hover:bg-neutral-800 hover:text-white'
                 : 'border-neutral-300 bg-neutral-100/90 text-neutral-700 hover:bg-white hover:text-neutral-950'
             }`}
-            title="设置"
+            title={update?.notify ? '设置 · 查看更新' : '设置'}
             aria-label="打开设置"
           >
-            <Settings size={13} />
+            <span className="relative">
+              <Settings size={13} />
+              {update?.notify && <span role="status" aria-label="有可用更新"
+                className="absolute -right-1.5 -top-1.5 h-1.5 w-1.5 rounded-full bg-sky-500" />}
+            </span>
           </button>
 
           {/* Integrated Desktop Native Window Controls (Frameless Minimize / Maximize / Close) */}
@@ -3391,6 +3397,7 @@ function SynhaleApp(): React.JSX.Element {
 
       {/* 10. Settings & Preferences Modal */}
       <SettingsModal
+        update={update}
         isOpen={isSettingsModalOpen}
         onClose={() => setIsSettingsModalOpen(false)}
         isDark={isDark}

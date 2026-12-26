@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
 const path = require('path');
 const { pathToFileURL, fileURLToPath } = require('url');
+const { createUpdater, detectMode } = require('./updater.cjs');
 
 const distIndexPath = path.resolve(__dirname, '../dist/index.html');
 const normalizedTargetFilePath = path.resolve(distIndexPath).toLowerCase();
@@ -162,6 +163,26 @@ if (!gotTheLock) {
     const { session } = require('electron');
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
+    const updater = createUpdater({
+      version: app.getVersion(),
+      mode: detectMode(app.isPackaged),
+      dataDir: app.getPath('userData'),
+      openExternal: url => shell.openExternal(url),
+      quit: () => app.quit(),
+      onChange: state => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.webContents.isDestroyed() && isTrustedPage(win.webContents.getURL())) {
+            win.webContents.send('update:state', state);
+          }
+        }
+      },
+    });
+    for (const action of ['getState', 'check', 'download', 'cancel', 'install', 'openRelease']) {
+      ipcMain.handle('update:' + action, event => {
+        if (!getTrustedWindow(event)) throw new Error('Untrusted update request');
+        return updater[action]();
+      });
+    }
     createWindow();
 
     app.on('activate', () => {

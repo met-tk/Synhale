@@ -70,12 +70,21 @@ Synhale 是一件桌面乐器：呼吸引擎驱动声音与光影随节律起伏
 
 ## 下载与安装
 
-前往 [Releases](https://github.com/met-tk/Synhale/releases/latest) 获取最新的 Windows 安装包：
+前往 [Releases](https://github.com/met-tk/Synhale/releases/latest) 获取最新版本。
 
 | 文件 | 说明 |
 | --- | --- |
 | `Synhale-Setup-x.y.z.exe` | 标准安装版，支持自选安装目录与快捷方式 |
 | `Synhale-Portable-x.y.z.exe` | 绿色便携版，免安装直接运行 |
+| `Synhale-x.y.z-release.apk` | Android 签名安装包 |
+
+### 应用内更新
+
+从 v1.3.0 起，Windows 和 Android 默认在启动后及每六小时检查一次正式版。可在设置的「关于」区域手动检查或关闭自动检查。发现新版时不会中断播放。确认下载后可查看进度、取消或重试，校验通过后再确认安装。使用 v1.2.3 或更早版本的用户需要先手动升级一次。
+
+Windows 安装版沿用原安装位置，便携版保留原 EXE 的文件名和路径。安装前请保存工作，确认安装后应用会退出并重新启动。Android 会调用系统安装界面，首次安装可能需要允许 Synhale 安装应用。浏览器预览不执行更新。
+
+更新器只从本仓库的 GitHub Releases API 或官方 `Synhale-updates.json` 获取发布信息。安装包下载遇到网络故障时可回退到内置镜像，始终按官方记录的文件大小和 SHA-256 校验。
 
 ## 从源码运行
 
@@ -88,6 +97,13 @@ npm run electron:dist  # 打包 Windows 安装版与便携版
 ```
 
 桌面端开发（`npm run electron:dev`）加载 `dist/` 产物，需先执行一次 `npm run build`。
+
+### 发布更新
+
+1. 同步 `package.json`、锁文件和 Android 的 `versionName`，递增 `versionCode`，更新版本契约测试。运行 `npm test`，并在 Windows 上用 `node tools/test-update-handoff.cjs` 验证安装交接、便携版替换和回滚。
+2. 构建两个 Windows 包及使用原证书签名的 Android Release 包，按上表命名放入 `release/`。将更新说明保存为 `release/vx.y.z-notes.md`。
+3. 执行 `node tools/prepare-release.mjs`，从实际产物生成 `Synhale-updates.json` 和 `Synhale-x.y.z-SHA256SUMS.txt`。
+4. 在对应的 `vx.y.z` 标签下创建 GitHub Release 草稿。上传三个包、清单和校验文件，核对摘要后发布为最新正式版。
 
 ### Android 播放性能
 

@@ -8,6 +8,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(SynhaleUpdater.class);
         super.onCreate(savedInstanceState);
 
         final OnBackPressedCallback backCallback = new OnBackPressedCallback(true) {

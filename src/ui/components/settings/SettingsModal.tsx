@@ -1,6 +1,8 @@
 import React from 'react';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { APP_VERSION } from '../../../appVersion';
+import type { AppUpdate } from '../../hooks/useAppUpdate';
+import { UpdateControls } from './UpdateControls';
 import {
   Settings,
   X,
@@ -43,6 +45,7 @@ import {
 import { getPalettesByMode, type ThemeId } from '../../theme/tokens';
 
 export interface SettingsModalProps {
+  update?: AppUpdate;
   isOpen: boolean;
   onClose: () => void;
   isDark: boolean;
@@ -87,6 +90,7 @@ const TRANSITION_NODE_OPTIONS: TransitionNodeOption[] = [
 ];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
+  update,
   isOpen,
   onClose,
   isDark,
@@ -943,6 +947,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </a>
               </div>
             </div>
+            {update && <UpdateControls update={update} isDark={isDark} />}
           </div>
         </div>
 

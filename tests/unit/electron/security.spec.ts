@@ -32,10 +32,12 @@ async function launchMain() {
     getAllWindows: () => [window]
   });
   const openExternal = vi.fn().mockResolvedValue(undefined);
+  const updater = { check: vi.fn(() => ({ status: 'current' })) };
   const electron = {
     BrowserWindow,
     app: { commandLine: { appendSwitch: vi.fn() }, setAppUserModelId: vi.fn(), requestSingleInstanceLock: () => true,
-      whenReady: () => Promise.resolve(), on: vi.fn(), quit: vi.fn() },
+      whenReady: () => Promise.resolve(), on: vi.fn(), quit: vi.fn(),
+      getPath: () => 'userData', getVersion: () => '1.0.0' },
     Menu: { setApplicationMenu: vi.fn() },
     shell: { openExternal }, session: { defaultSession: session },
     ipcMain: {
@@ -46,6 +48,7 @@ async function launchMain() {
   runInNewContext(readFileSync('electron/main.cjs', 'utf8'), {
     require: (id: string) => {
       if (id === 'electron') return electron;
+      if (id === './updater.cjs') return { createUpdater: () => updater, detectMode: () => 'dev' };
       if (id === 'path') return path;
       if (id === 'url') return { pathToFileURL, fileURLToPath };
       throw new Error(`Unexpected module: ${id}`);
@@ -53,7 +56,7 @@ async function launchMain() {
     __dirname: path.resolve('electron'), URL, process: { platform: 'win32' }, console
   });
   await Promise.resolve();
-  return { handlers, events, page, mainFrame, webContents, window, BrowserWindow, openExternal, session,
+  return { handlers, events, page, mainFrame, webContents, window, BrowserWindow, openExternal, session, updater,
     openWindow: (url: string) => openWindow({ url }) };
 }
 
@@ -121,7 +124,20 @@ describe('Desktop security boundaries', () => {
     await Promise.resolve();
   });
 
-  it('exposes only the minimal window controls via contextBridge in preload.cjs', () => {
+  it('rejects update calls from remote pages and subframes and ignores arbitrary arguments', async () => {
+    const main = await launchMain();
+    for (const action of ['check', 'download', 'install', 'cancel', 'openRelease', 'getState']) {
+      const handler = main.handlers.get('update:' + action)!;
+      expect(() => handler({ sender: main.webContents, senderFrame: { url: main.page } })).toThrow('Untrusted');
+      main.mainFrame.url = 'https://github.com';
+      expect(() => handler({ sender: main.webContents, senderFrame: main.mainFrame })).toThrow('Untrusted');
+      main.mainFrame.url = main.page;
+    }
+    main.handlers.get('update:check')!({ sender: main.webContents, senderFrame: main.mainFrame }, 'https://example.com');
+    expect(main.updater.check).toHaveBeenCalledWith();
+  });
+
+  it('exposes only fixed window and update operations via contextBridge in preload.cjs', () => {
     const exposed: Record<string, any> = {};
     const ipcListeners = new Map<string, (...args: any[]) => void>();
     const ipcRenderer = {
@@ -156,8 +172,13 @@ describe('Desktop security boundaries', () => {
       'isMaximized',
       'minimize',
       'onMaximizeChange',
-      'toggleMaximize'
+      'toggleMaximize',
+      'updater'
     ]);
+    const bridge = exposed.electronAPI.updater;
+    expect(Object.keys(bridge).sort()).toEqual(['cancel', 'check', 'download', 'getState', 'install', 'onState', 'openRelease']);
+    void bridge.install('arbitrary-path');
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith('update:install');
 
     exposed.electronAPI.minimize();
     exposed.electronAPI.toggleMaximize();
@@ -176,5 +197,11 @@ describe('Desktop security boundaries', () => {
     unsub();
     expect(ipcRenderer.removeListener).toHaveBeenCalledTimes(1);
     expect(ipcListeners.has('window-maximize-changed')).toBe(false);
+    const callback = vi.fn();
+    const remove = bridge.onState(callback);
+    ipcListeners.get('update:state')?.({ sender: 'private' }, { status: 'ready' });
+    expect(callback).toHaveBeenCalledWith({ status: 'ready' });
+    remove();
+    expect(ipcListeners.has('update:state')).toBe(false);
   });
 });
